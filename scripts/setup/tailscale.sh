@@ -149,7 +149,7 @@ install_tailscale() {
 
   rm -rf "$tmpdir"
   mkdir -p "$tmpdir"
-  tar -xzf "$tmp" -C "$tmpdir"
+  tar --no-same-owner -xzf "$tmp" -C "$tmpdir"
 
   dir="$(find "$tmpdir" -maxdepth 1 -type d -name 'tailscale_*' -print -quit)"
   [[ -n "$dir" && -f "$dir/tailscale" && -f "$dir/tailscaled" ]] \

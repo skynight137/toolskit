@@ -56,7 +56,7 @@ _uv_install_pinned() {
   ( verify_sha256 "$tmp" "$sha" "uv ($asset)" ) || { rm -f "$tmp"; return 1; }
   rm -rf "$tmpdir"
   mkdir -p "$tmpdir" || { rm -f "$tmp"; return 1; }
-  tar -xzf "$tmp" -C "$tmpdir" || { rm -rf "$tmpdir" "$tmp"; return 1; }
+  tar --no-same-owner -xzf "$tmp" -C "$tmpdir" || { rm -rf "$tmpdir" "$tmp"; return 1; }
   dir="$(find "$tmpdir" -maxdepth 1 -type d -name 'uv-*' -print -quit)"
   [[ -n "$dir" && -f "$dir/uv" && -f "$dir/uvx" ]] || { rm -rf "$tmpdir" "$tmp"; return 1; }
   # Fresh-install contract: replace any stale target before placing.

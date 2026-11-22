@@ -430,7 +430,7 @@ install_tor() {
     # (data/, torrc, driver) lives beside it, never inside it.
     rm -rf "$TOR_HOME/bundle"
     mkdir -p "$TOR_HOME/bundle"
-    tar -xzf "$tmp" -C "$TOR_HOME/bundle" || die "tor: extract failed"
+    tar --no-same-owner -xzf "$tmp" -C "$TOR_HOME/bundle" || die "tor: extract failed"
     rm -f "$tmp"
     # The binary must actually run on this box (LD_LIBRARY_PATH is the
     # whole reason the launcher shim exists — verify the bundle, not the shim).

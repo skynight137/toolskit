@@ -57,7 +57,7 @@ install_ollama() {
   # serving). zstd is already verified above. The payload dir was wiped
   # above, so create it here (the old installer used to create it).
   mkdir -p "$OLLAMA_INSTALL_DIR"
-  zstd -dc "$tarball" | tar -xf - -C "$OLLAMA_INSTALL_DIR" \
+  zstd -dc "$tarball" | tar --no-same-owner -xf - -C "$OLLAMA_INSTALL_DIR" \
     || die "ollama $ver tarball extract failed"
   rm -f "$tarball" "$sums"
 

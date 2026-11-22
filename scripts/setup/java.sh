@@ -31,7 +31,7 @@ install_java() {
   echo "  Extracting Java..."
   rm -rf "$TMP_DIR" "$JAVA_HOME"
   mkdir -p "$TMP_DIR"
-  tar -xzf "$TMP_TGZ" -C "$TMP_DIR"
+  tar --no-same-owner -xzf "$TMP_TGZ" -C "$TMP_DIR"
 
   local EXTRACTED
   EXTRACTED=$(ls "$TMP_DIR")

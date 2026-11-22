@@ -145,7 +145,7 @@ install_moli() {
     fi
     verify_sha256 "$tmp" "$(moli_asset_sha256)" "moli ($asset)"
     rm -rf "$extract"; mkdir -p "$extract"
-    tar -xzf "$tmp" -C "$extract" || die "moli: tarball extract failed: $tmp"
+    tar --no-same-owner -xzf "$tmp" -C "$extract" || die "moli: tarball extract failed: $tmp"
     local inner="$extract/moli-v$MOLI_VERSION-x86_64-unknown-linux-gnu/moli"
     [[ -x "$inner" ]] || die "moli: binary not found at expected tarball path ($inner) — release layout changed?"
     chmod +x "$inner"

@@ -40,7 +40,7 @@ install_ffmpeg() {
 
   rm -rf "$tmpdir"
   mkdir -p "$tmpdir"
-  tar -xJf "$tmp" -C "$tmpdir"
+  tar --no-same-owner -xJf "$tmp" -C "$tmpdir"
 
   local bindir
   bindir="$(find "$tmpdir" -type d -name bin -print -quit)"

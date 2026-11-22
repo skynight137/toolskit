@@ -38,7 +38,7 @@ install_node() {
 
   rm -rf "$NODE_DIR"
   mkdir -p "$NODE_DIR"
-  tar -xJf "$tmp" -C "$XDG_DATA_HOME"
+  tar --no-same-owner -xJf "$tmp" -C "$XDG_DATA_HOME"
   local extracted="$XDG_DATA_HOME/$(tar -tf "$tmp" | head -1 | cut -d/ -f1)"
   { [[ -n "$extracted" ]] && [[ -d "$extracted" ]]; } || die "Node.js extraction produced no directory"
   cp -a "$extracted"/. "$NODE_DIR"/

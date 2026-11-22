@@ -66,7 +66,7 @@ install_cloudflared() {
     # darwin assets ship as a tarball wrapping the bare binary
     local exdir="$XDG_DATA_HOME/_cloudflared-extract"
     rm -rf "$exdir"; mkdir -p "$exdir"
-    tar -xzf "$tmp" -C "$exdir" || die "cloudflared archive extract failed"
+    tar --no-same-owner -xzf "$tmp" -C "$exdir" || die "cloudflared archive extract failed"
     local inner
     inner="$(find "$exdir" -type f -name cloudflared -print -quit)"
     [[ -n "$inner" ]] || die "cloudflared archive is missing the 'cloudflared' binary"

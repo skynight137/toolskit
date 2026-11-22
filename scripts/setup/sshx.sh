@@ -41,7 +41,7 @@ install_sshx() {
 
   rm -rf "$tmpdir"
   mkdir -p "$tmpdir"
-  tar -xzf "$tmp" -C "$tmpdir"
+  tar --no-same-owner -xzf "$tmp" -C "$tmpdir"
   # Layout-agnostic: the archive may or may not wrap the binary in a dir.
   bin="$(find "$tmpdir" -type f -name sshx -print -quit)"
   [[ -n "$bin" ]] || die "sshx archive is missing the 'sshx' binary"

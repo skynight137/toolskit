@@ -85,7 +85,7 @@ install_opencode() {
 
   rm -rf "$tmpdir"
   mkdir -p "$tmpdir"
-  tar -xzf "$tmp" -C "$tmpdir"
+  tar --no-same-owner -xzf "$tmp" -C "$tmpdir"
 
   # The tarball holds a single 'opencode' binary — drop it straight into
   # XDG_BIN_HOME (already on PATH). No install dir, no symlink needed.

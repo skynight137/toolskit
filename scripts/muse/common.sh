@@ -299,6 +299,7 @@ install_fail_summary() {
 # against the system libatomic and the probe in install_node is the gate.
 any_tool_requested() {
   [[ "${INSTALL_ALL:-false}" == true ]] && return 0
+  [[ "${INSTALL_UV:-false}" == true ]] && return 0
   [[ "${INSTALL_NODE:-false}" == true ]] && return 0
   [[ "${INSTALL_OPENCODE:-false}" == true ]] && return 0
   [[ "${INSTALL_OLLAMA:-false}" == true ]] && return 0

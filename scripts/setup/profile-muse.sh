@@ -132,6 +132,7 @@ while [[ $# -gt 0 ]]; do
     -ol|--ollama) INSTALL_OLLAMA=true; SELECTED=1; shift ;;
     -cl|--claude) INSTALL_CLAUDE=true; SELECTED=1; shift ;;
     -ha|--hermes) INSTALL_HERMES=true; INSTALL_UV=true; SELECTED=1; shift ;;
+    --uv) INSTALL_UV=true; SELECTED=1; shift ;;
     -ori|--openrouterai) INSTALL_ORI=true; SELECTED=1; shift ;;
     -r|--rclone) INSTALL_RCLONE=true; SELECTED=1; shift ;;
     -q|--qbt) INSTALL_QBT=true; SELECTED=1; shift ;;

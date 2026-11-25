@@ -48,7 +48,7 @@
 #                                     daemon SOCKS 127.0.0.1:9050, tor-browser
 #                                     drives headless Chromium through it;
 #                                     no keeper — the daemon starts on demand)
-#   bash setup.sh -j | --join         start the stack and join the tailnet
+#   bash setup.sh --join              start the stack and join the tailnet
 #                                     (implies --sshd/--tailscale when their
 #                                     outputs are missing)
 #   bash setup.sh --verify            read-only status
@@ -144,7 +144,10 @@ while [[ $# -gt 0 ]]; do
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
-    -j|--join) DO_JOIN=1; SELECTED=1; shift ;;
+    --join) DO_JOIN=1; SELECTED=1; shift ;;
+    # -j is java on the repl parser (rc.sh) — one arg, one meaning.
+    # Join here is --join only; -j dies loudly instead of joining.
+    -j) echo "-j is java; join is --join" >&2; exit 2 ;;
     --menu) DO_MENU=1; shift ;;
     --start-sshd) DO_START_SSHD=1; SELECTED=1; shift ;;
     --start-ts) DO_START_TS=1; SELECTED=1; shift ;;
@@ -158,7 +161,7 @@ done
 # setup refactor, S2). This script runs from a clone of the repo;
 # the SKILL.md payload flow fetches this file's sibling with it.
 _SETUP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-MUSE_PAYLOAD_DIR="$(cd -- "$_SETUP_DIR/../muse" 2>/dev/null && pwd)"  # ts_proxy_connect.py stayed with the muse payloads
+MUSE_PAYLOAD_DIR="$(cd -- "$_SETUP_DIR/../muse" 2>/dev/null && pwd)"  # muse payloads (common.sh, hooks/)
 SETUP_ENTRY="$(cd -- "$_SETUP_DIR/.." 2>/dev/null && pwd)/setup.sh"  # the unified entry (scripts/setup.sh); _SETUP_DIR is unset below, this stays
 # Source order matters only for the top-level setup each module runs at
 # source time (common-muse initialises env/paths/registry first; the lanes
@@ -403,6 +406,10 @@ start_sshd() {
   # re-asserted on every call (without it, both test boxes needed
   # manual permission surgery before sshd would start).
   if [[ "$(readlink /root/.ssh 2>/dev/null)" != "$SSHDIR" ]]; then rm -rf /root/.ssh; ln -s "$SSHDIR" /root/.ssh; fi
+  # One-home migration (2026-11-23): the .muse bundle is gone — the
+  # worker lives at $HOME with user units, so no /root/.muse link is
+  # created any more. Only remove a link whose target is already gone.
+  if [[ -L /root/.muse && ! -e /root/.muse ]]; then rm -f /root/.muse; fi
   # Termix user units (when installed): re-assert the three ephemeral
   # pieces the redeploy wipes, so the units auto-start with user@0.
   reassert_termix_user_units || true
@@ -538,7 +545,7 @@ start_tailscale() {
       mount --bind $TSDIR/hosts /etc/hosts || exit 1
       ${daemon_runas}env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy -u NO_PROXY -u no_proxy \
         setsid $BINDIR/tailscaled --tun=userspace-networking \
-          --socks5-server=127.0.0.1:1056 --outbound-http-proxy-listen=127.0.0.1:1056 \
+          --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 \
           --state=$TSDIR/state/tailscaled.state --statedir=$TSDIR/state --socket=$sock \
           </dev/null >>$LOGDIR/tailscaled.log 2>&1 &
     "
@@ -909,9 +916,9 @@ chown "$SSH_USER:$SSH_USER" "$SVC_HOME/.bashrc" "$SVC_HOME/.bash_profile" 2>/dev
 # script) — no launcher code is generated.
 
 say "ssh client configs (peer $(revpeer))"
-# The ProxyCommand helper is a real file in this skill
-# (scripts/ts_proxy_connect.py); the configs point at it by absolute
-# path — re-running --sshd refreshes the path if the skill ever moves.
+# NOTE: the ProxyCommand helper (scripts/muse/ts_proxy_connect.py, CONNECT
+# via the 3130 tunnel proxy) was removed 2026-11-25 — the Replit fleet is
+# closed and 3130 is dead. These configs now attempt direct SSH.
 rm -f "$REVDIR/ts_proxy_connect.py"   # stale generated copy (pre-refactor installs)
 cat > "$REVDIR/ssh_config_ts" <<EOF
 Host repl-test
@@ -920,7 +927,6 @@ Host repl-test
   User runner
   IdentityFile $SSHDIR/id_ed25519
   IdentitiesOnly yes
-  ProxyCommand python3 $MUSE_PAYLOAD_DIR/ts_proxy_connect.py %h %p
   StrictHostKeyChecking no
   UserKnownHostsFile /dev/null
 EOF
@@ -931,7 +937,6 @@ Host repl-test
   User runner
   IdentityFile $SSHDIR/id_ed25519
   IdentitiesOnly yes
-  ProxyCommand python3 $MUSE_PAYLOAD_DIR/ts_proxy_connect.py %h %p
   StrictHostKeyChecking no
   UserKnownHostsFile /dev/null
 EOF
@@ -963,7 +968,7 @@ phase_join() {
 say "start the stack"
 mkdir -p "$LOGDIR"
 # REVPORT lives in .env; derive it here. (phase_sshd used to set it as
-# a render side effect, but -j skips that phase whenever it can — on
+# a render side effect, but --join skips that phase whenever it can — on
 # re-runs the hop-mode branch then died under set -u BEFORE the loop
 # launched. Deriving from .env directly removes that coupling.)
 REVPORT="$(revport)"
@@ -1083,7 +1088,7 @@ if any_tool_requested; then
   muse_main || exit 1
 fi
 if [[ $DO_JOIN -eq 1 ]]; then
-  # -j implies the phases whose outputs it starts, when they are missing.
+  # --join implies the phases whose outputs it starts, when they are missing.
   [[ -f "$SSHDIR/join-tailnet/sshd_config" && -x "$SSHDIR/rootfs/usr/sbin/sshd" ]] || DO_SSHD=1
   [[ -x "$BINDIR/tailscaled" ]] || DO_TAILSCALE=1
 fi

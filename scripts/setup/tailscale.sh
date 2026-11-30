@@ -33,14 +33,14 @@ _bin_replace_note() {
 # time — keep this body free of both.
 tailscale_write_launcher() {
   local f="$XDG_BIN_HOME/launch-tailscaled"
-  # The tailnet proxy port and the re-run entry differ per machine:
-  # repl 1055 (the fleet's node-side proxy), muse 1056 (the hop's).
+  # The tailnet proxy port is the same on both machines (1055); only the
+  # re-run entry differs per machine.
   local _socks_port=1055 _machine=repl _usage_note
   if [[ "${REPLIT_MODE:-false}" != true ]]; then
-    _socks_port=1056; _machine=muse
+    _machine=muse
     _usage_note="# Muse: no .replit workflow here — the join starts the node
 # via start_tailscale (profile-muse.sh). This launcher is the manual
-# start path; it exposes the tailnet proxy on 127.0.0.1:1056."
+# start path; it exposes the tailnet proxy on 127.0.0.1:1055."
   else
     _usage_note="# Point a .replit workflow at THIS file (waitForPort = 1055). The binaries below
 # are the managed ones in \$XDG_BIN_HOME, so a version bump or a --fix cannot

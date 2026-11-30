@@ -13,21 +13,21 @@ JAVA_TOOL_OPTS_VALUE="-XX:-UsePerfData --enable-native-access=ALL-UNNAMED"
 # uv: pinned release, installed from the versioned GitHub tarball
 # (astral-sh/uv) with its published .sha256 sidecar — no installer
 # script, so the version on the box is the version recorded here.
-UV_VERSION="0.13.8"
+UV_VERSION="0.13.10"
 # ollama: pinned release, installed from the versioned GitHub tarball
 # (ollama/ollama) with its published sha256sum.txt — no installer
 # script, so the version on the box is the version recorded here.
-OLLAMA_VERSION="0.40.16"
+OLLAMA_VERSION="0.40.19"
 OLLAMA_RELEASE_BASE="https://github.com/ollama/ollama/releases/download"
 
 # AI coding (direct binary downloads — no curl|bash installers)
 OPENCODE_REPO="anomalyco/opencode"
-OPENCODE_VERSION="1.19.5"
+OPENCODE_VERSION="1.19.6"
 CLAUDE_RELEASE_BASE="https://downloads.claude.ai/claude-code-releases"
-CLAUDE_VERSION="2.1.325"
+CLAUDE_VERSION="2.1.332"
 # ORI tags its CLI releases cli-<version>-<commit>; the tag is the
 # release path segment, so ORI_VERSION carries the whole tag.
-ORI_VERSION="cli-0.17.0-31fbdff"
+ORI_VERSION="cli-0.17.5-acfcfe1"
 ORI_RELEASE_BASE="https://github.com/OpenRouterLabs/ori-releases/releases/download"
 
 # Download / media tools (direct binaries — no curl|bash, no installers)
@@ -40,7 +40,7 @@ RCLONE_DOWNLOAD_BASE="https://downloads.rclone.org"
 # The release tag is release-<qbt version>_v<libtorrent version>; the
 # release publishes no checksum asset, so scripts/setup/qbittorrent.sh
 # carries size + SHA256 pins that move with this version.
-QBT_VERSION="5.3.0_v2.1.2"
+QBT_VERSION="5.3.1_v2.1.3"
 QBT_RELEASE_BASE="https://github.com/userdocs/qbittorrent-nox-static/releases/download"
 # aria2c: github.com/aria2/aria2 releases ship SOURCE ONLY (no Linux binary);
 # abcfy2/aria2-static-build repackages those releases as static musl binaries.
@@ -62,7 +62,7 @@ FFMPEG_RELEASE_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download"
 # the .deb/.rpm packages), so scripts/setup/cloudflared.sh carries size +
 # SHA256 pins computed from the official downloads; they move with
 # this version.
-CLOUDFLARED_VERSION="2026.11.0"
+CLOUDFLARED_VERSION="2026.11.2"
 CLOUDFLARED_RELEASE_BASE="https://github.com/cloudflare/cloudflared/releases/download"
 # tailscale: official stable channel, pinned version — one pin for both
 # machines (the muse profile's old TSVER copy is gone). The tarball name
@@ -79,12 +79,12 @@ SSHX_DOWNLOAD_BASE="https://s3.amazonaws.com/sshx"
 # tours. Pinned release — the release publishes NO checksum asset, so
 # scripts/setup/lightpanda.sh carries the per-arch size + SHA256 pins computed
 # from the official downloads; they move with this version.
-LIGHTPANDA_VERSION="1.0.4"
+LIGHTPANDA_VERSION="1.0.6"
 LIGHTPANDA_RELEASE_BASE="https://github.com/lightpanda-io/browser/releases/download"
 # The tour client's playwright pin — the version proven against
 # Lightpanda 1.0.3's CDP in the fleet trial (references/lightpanda.md).
 LIGHTPANDA_PLAYWRIGHT_VERSION="1.65.1"
-MOLI_VERSION="1.1.25"
+MOLI_VERSION="1.1.28"
 MOLI_RELEASE_BASE="https://github.com/lexmount/moli/releases/download"
 # Camofox: the npm package is pinned — a bare `npm install -g` would
 # float to latest on every re-run and silently move the browser (and

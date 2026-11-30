@@ -45,24 +45,24 @@ opencode_asset_name() {
 # CI leg; a darwin download dies at the 404 before ever reaching here.
 opencode_asset_size() {
   case "$1" in
-    opencode-linux-x64.tar.gz)                echo "79651896" ;;
-    opencode-linux-x64-baseline.tar.gz)       echo "79651821" ;;
-    opencode-linux-x64-musl.tar.gz)           echo "79682863" ;;
-    opencode-linux-x64-baseline-musl.tar.gz)  echo "79682889" ;;
-    opencode-linux-arm64.tar.gz)              echo "78513091" ;;
-    opencode-linux-arm64-musl.tar.gz)         echo "78255927" ;;
+    opencode-linux-x64.tar.gz)                echo "79862500" ;;
+    opencode-linux-x64-baseline.tar.gz)       echo "79862500" ;;
+    opencode-linux-x64-musl.tar.gz)           echo "79891356" ;;
+    opencode-linux-x64-baseline-musl.tar.gz)  echo "79891355" ;;
+    opencode-linux-arm64.tar.gz)              echo "78729407" ;;
+    opencode-linux-arm64-musl.tar.gz)         echo "78461019" ;;
     *)              die "OpenCode: no size pin recorded for asset $1" ;;
   esac
 }
 
 opencode_asset_sha256() {
   case "$1" in
-    opencode-linux-x64.tar.gz)                echo "588310a336fa3b9df36b3f0225b26f679d453efaad0cf3d66c3651ef3ec1647a" ;;
-    opencode-linux-x64-baseline.tar.gz)       echo "17c200fd4b2289954cc01552559f9b6d03ec157b2ddfb5eb54144f491656333d" ;;
-    opencode-linux-x64-musl.tar.gz)           echo "e8d5be23bf8f3f69bc3206f3311215c049329cd6afa7c06d733987cc2d33b568" ;;
-    opencode-linux-x64-baseline-musl.tar.gz)  echo "e796ccff81070b527b2aea144741928e56bdbc6650cd90fb5564d5c114f0e08b" ;;
-    opencode-linux-arm64.tar.gz)              echo "fae5be262d693b7c5e562856cc473e59e741772936db0c0600ac0d5ed5bd088b" ;;
-    opencode-linux-arm64-musl.tar.gz)         echo "3522eccafd30d84a2d770b72a56d4877c576b9072b36a5a9ea0fa30ed82b896e" ;;
+    opencode-linux-x64.tar.gz)                echo "47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057" ;;
+    opencode-linux-x64-baseline.tar.gz)       echo "8443113b3f3dfebf8b0fa91c4377e5519a62b9231732d9344a5df001e4a852b3" ;;
+    opencode-linux-x64-musl.tar.gz)           echo "2a22da39d0b69681272f4daeb51316244eda5c3d606d9e507d61bbf5c1b868a2" ;;
+    opencode-linux-x64-baseline-musl.tar.gz)  echo "bc6b0d702163d859161ee8e43ea3f16d1bd43b305ac7ce17742eb01ba72489f3" ;;
+    opencode-linux-arm64.tar.gz)              echo "5b68c1f4c5e75b4134e664cc8f36d634d64208d4fcfe5bcf3b48bab699c2dbac" ;;
+    opencode-linux-arm64-musl.tar.gz)         echo "45407388777dfc1894591c9727c169f202ad92c75757038950630a0fbb12ca97" ;;
     *)              die "OpenCode: no SHA256 pin recorded for asset $1" ;;
   esac
 }

@@ -52,8 +52,8 @@ ARIA2_RELEASE_BASE="https://github.com/abcfy2/aria2-static-build/releases/downlo
 # dated autobuild release (immutable) whose assets are named by the
 # exact master commit they were built from; its checksums.sha256 is
 # verified by the lane.
-FFMPEG_VERSION="N-128915-g3d16b774d7"
-FFMPEG_RELEASE_TAG="autobuild-2026-11-15-12-40"
+FFMPEG_VERSION="N-129398-gbfce5ca571"
+FFMPEG_RELEASE_TAG="autobuild-2026-11-29-12-41"
 FFMPEG_RELEASE_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download"
 
 # Remote access (direct binaries — see references/exposing-ports.md)

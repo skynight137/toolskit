@@ -41,15 +41,15 @@ lightpanda_asset_name() {
 # Pinned size (bytes) + SHA256 of the official $LIGHTPANDA_VERSION asset.
 lightpanda_asset_size() {
   case "$(uname -m)" in
-    x86_64|amd64)   echo "77649224" ;;
-    aarch64|arm64)  echo "74747976" ;;
+    x86_64|amd64)   echo "76649800" ;;
+    aarch64|arm64)  echo "74092616" ;;
     *)              die "lightpanda: unsupported arch $(uname -m)" ;;
   esac
 }
 lightpanda_asset_sha256() {
   case "$(uname -m)" in
-    x86_64|amd64)   echo "7d22651129901203abdb95c64f49069c49e88f5211f4d8c4c6828c123c4adab4" ;;
-    aarch64|arm64)  echo "f021d49a0b66d07bf2633f8e00870b9075293516f872695b0ca4aeb5848b6ea8" ;;
+    x86_64|amd64)   echo "a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467" ;;
+    aarch64|arm64)  echo "26e0042a52f493d8cc1b04faef42aea9b46bef9ccfcc86170098bd330c19a890" ;;
     *)              die "lightpanda: unsupported arch $(uname -m)" ;;
   esac
 }

@@ -257,7 +257,7 @@ jobs:
         shell: bash
         env:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
-        run: python3 -m py_compile scripts/*.py scripts/replit/*.py scripts/muse/*.py
+        run: python3 -m py_compile scripts/*.py scripts/replit/*.py
 
       - name: Beacon backlog regression (ubuntu)
         if: matrix.os == 'ubuntu-latest'

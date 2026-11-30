@@ -34,7 +34,6 @@ scripts/
     probe-tailnet-peers.sh, join-lifecycle-test.sh,
     start-replit-chromium.sh
   muse/
-    ts_proxy_connect.py
   socks5-probe.py     SOCKS5 reachability probe
 tests/
   tool-setup.sh       per-lane install test: install into an isolated

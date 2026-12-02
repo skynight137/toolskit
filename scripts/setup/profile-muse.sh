@@ -663,12 +663,6 @@ fi
 phase_sshd() {
 say "layout + users"
 chmod o+x "$HOME" "$WS"
-# StrictModes (yes) refuses pubkey auth when the tree root is
-# group-writable: the platform idmaps $HOME to 0771 on redeploy, so
-# pin it to 0711 here (and on every re-run — redeploy #159 reverted
-# the live chmod 711, breaking inbound pubkey auth). 0711 keeps
-# traverse for group/other, drops the group-write StrictModes rejects.
-chmod 711 "$HOME"
 mkdir -p "$SSHDIR/join-tailnet" "$SSHDIR/bin" "$REVDIR" "$BINDIR" "$TSDIR/state" "$LOGDIR"
 chown "$SSH_USER:$SSH_USER" "$LOGDIR" 2>/dev/null || true
 chmod o+x "$WS/.local" "$WS/.local/share" "$SSHDIR"
@@ -698,17 +692,6 @@ if [[ "$SSH_USER" != root ]]; then
   mkdir -p "$SVC_HOME"
   chown "$SSH_USER:$SSH_USER" "$SVC_HOME" 2>/dev/null || true; chmod 755 "$SVC_HOME"
   id "$SSH_USER" >/dev/null 2>&1 || useradd -d "$SVC_HOME" -s /bin/bash "$SSH_USER"
-  # A locked account ('!' in /etc/shadow) blocks ALL sshd auth
-  # including pubkey — sshd refuses at preauth before ever reading
-  # authorized_keys, so a correct key still fails. Pubkey-only users
-  # need '*' (no password, not locked), not '!'. Redeploy #159
-  # reverted the live unlock, so re-assert it on every setup run —
-  # but only when locked, so a real password is never clobbered.
-  _pw="$(getent shadow "$SSH_USER" 2>/dev/null | cut -d: -f2 || true)"
-  case "$_pw" in
-    '!'|'!!') usermod -p '*' "$SSH_USER" 2>/dev/null || true ;;
-  esac
-  unset _pw
 fi
 getent passwd sshd >/dev/null 2>&1 || useradd -r -d /run/sshd -s /usr/sbin/nologin sshd
 mkdir -p /run/sshd && chmod 755 /run/sshd
@@ -986,6 +969,23 @@ chown "$SSH_USER:$SSH_USER" "$TSDIR" 2>/dev/null || true
 phase_join() {
 say "start the stack"
 mkdir -p "$LOGDIR"
+# Re-assert the two live-state fixes on EVERY --join, BEFORE start_sshd.
+# --join skips phase_sshd whenever sshd_config + binary exist, so a fix
+# baked only there never runs on a redeploy restore (redeploy #160
+# proved it: runner re-locked, $HOME back to 0771, pubkey dead — even
+# though 597dddc was in the repo). StrictModes (yes) refuses pubkey
+# auth when the tree root is group-writable (platform idmaps $HOME to
+# 0771), and a locked account ('!' in shadow) blocks ALL sshd auth
+# including pubkey. The unlock only fires when locked, so a real
+# password is never clobbered.
+chmod 711 "$HOME"
+if [[ "$SSH_USER" != root ]]; then
+  _pw="$(getent shadow "$SSH_USER" 2>/dev/null | cut -d: -f2 || true)"
+  case "$_pw" in
+    '!'|'!!') usermod -p '*' "$SSH_USER" 2>/dev/null || true ;;
+  esac
+  unset _pw
+fi
 # REVPORT lives in .env; derive it here. (phase_sshd used to set it as
 # a render side effect, but --join skips that phase whenever it can — on
 # re-runs the hop-mode branch then died under set -u BEFORE the loop

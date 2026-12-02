@@ -35,6 +35,9 @@ scripts/
     start-replit-chromium.sh
   muse/
   socks5-probe.py     SOCKS5 reachability probe
+  box-scan.sh         read-only box limitation scanner (SPECS ->
+                      CAPABILITY -> LIMITATION; human summary + JSON
+                      box-scan/1). The box-limits skill routes here.
 tests/
   tool-setup.sh       per-lane install test: install into an isolated
                       root, then the lane's own --doctor line must pass

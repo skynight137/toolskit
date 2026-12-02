@@ -977,12 +977,14 @@ mkdir -p "$LOGDIR"
 # auth when the tree root is group-writable (platform idmaps $HOME to
 # 0771), and a locked account ('!' in shadow) blocks ALL sshd auth
 # including pubkey. The unlock only fires when locked, so a real
-# password is never clobbered.
+# password is never clobbered. Use absolute paths: the setup runs with
+# a minimal PATH and /usr/sbin (usermod) may be missing — redeploy #161
+# proved it (chmod 711 held, but the unlock never ran).
 chmod 711 "$HOME"
 if [[ "$SSH_USER" != root ]]; then
-  _pw="$(getent shadow "$SSH_USER" 2>/dev/null | cut -d: -f2 || true)"
+  _pw="$(/usr/bin/getent shadow "$SSH_USER" 2>/dev/null | cut -d: -f2 || true)"
   case "$_pw" in
-    '!'|'!!') usermod -p '*' "$SSH_USER" 2>/dev/null || true ;;
+    '!'|'!!') /usr/sbin/usermod -p '*' "$SSH_USER" 2>/dev/null || true ;;
   esac
   unset _pw
 fi

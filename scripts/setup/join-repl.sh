@@ -53,20 +53,6 @@ __rs_find() {
 
 # Banner probe: engine_banner in scripts/setup/join.sh (shared engine, S3a).
 
-# Client-side hop. `nc` is not portable: netcat-openbsd has -X/-x, but
-# netcat-traditional and busybox nc reject -X ("invalid option -- 'X'"). Print
-# every form, best first, so the operator never has to guess which nc they own.
-__rs_ssh_hint() {
-  local u="$1" ip="$2" h="${2:-<ip-tailnet>}"
-  echo "  dari mesin lain (pilih yang ada di klien itu):"
-  echo "    tailscale (socket default): ssh -o ProxyCommand='tailscale nc %h %p' -p $RS_PORT $u@$h"
-  echo "    tailscale userspace:        ssh -o ProxyCommand='tailscale --socket=<sock tailscaled klien> nc %h %p' -p $RS_PORT $u@$h"
-  echo "    ncat:                       ssh -o ProxyCommand='ncat --proxy 127.0.0.1:1055 --proxy-type socks5 %h %p' -p $RS_PORT $u@$h"
-  echo "    netcat-openbsd:             ssh -o ProxyCommand='nc -X 5 -x 127.0.0.1:1055 %h %p' -p $RS_PORT $u@$h"
-  echo "    busybox/traditional nc tidak punya -X → pakai tailscale atau ncat"
-  [ -n "$ip" ] || echo "    alamat tailnet belum ada: isi TAILSCALE_AUTH_KEY lalu jalankan ulang"
-}
-
 # ~/.ssh -> persistent. Runs before anything writes a key, so an existing
 # hand-installed ~/.ssh is moved into the persistent dir instead of discarded.
 __rs_persist_ssh() {
@@ -234,7 +220,6 @@ RCEOF
 
   engine_tailscaled_start "$td" "$tsc" "$state" "$sock" "$TAILSCALE_LOG" "$TAILSCALE_DATA_DIR" || return 1
   engine_tailnet_join "$tsc" "$sock"
-  __rs_ssh_hint "$user" "$ENGINE_TS_IP"
 
   # Node stats beacon (design: heavenly-host designs/beacon-cc.md): a
   # detached loop pushing a small self-report to the CC on muse-hop

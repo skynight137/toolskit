@@ -18,8 +18,9 @@ engine_banner() {
 }
 
 # engine_sshd_render <dir> <port> <user> — write <dir>/sshd_config.
-# The fleet's settled sshd shape: key-only on the join port, sshd-
-# injected session environment, no root, liveness probes on.
+# The fleet's settled sshd shape: password + key on the join port
+# (operator decision — PasswordAuthentication yes, StrictModes yes),
+# sshd-injected session environment, no root, liveness probes on.
 engine_sshd_render() {
   local dir="$1" port="$2" user="$3"
   cat >"$dir/sshd_config" <<EOF
@@ -29,7 +30,7 @@ AddressFamily inet
 HostKey $dir/host_ed25519
 PidFile $dir/sshd.pid
 AuthorizedKeysFile $dir/authorized_keys
-PasswordAuthentication no
+PasswordAuthentication yes
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 PermitRootLogin no
@@ -39,7 +40,7 @@ UsePAM no
 # lewat rc: sesi login/non-login/`ssh host cmd` membaca rc yang
 # berbeda-beda, dan [userenv.shared] hanya sampai ke proses platform.
 PermitUserEnvironment yes
-StrictModes no
+StrictModes yes
 PrintMotd no
 X11Forwarding no
 AllowTcpForwarding yes

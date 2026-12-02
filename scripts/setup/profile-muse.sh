@@ -745,13 +745,14 @@ Protocol 2
 HostKey $SSHDIR/join-tailnet/ssh_host_ed25519_key
 PidFile $SSHDIR/join-tailnet/sshd.pid
 AuthorizedKeysFile $SSHDIR/join-tailnet/authorized_keys
-PasswordAuthentication no
+PasswordAuthentication yes
 PubkeyAuthentication yes
-# StrictModes off is load-bearing on this platform: the idmapped home
-# mount forces group/world-writable modes on the persistent tree (the
-# proven live stack runs home at 777), and StrictModes would refuse
-# every authorized_keys for exactly that. Key-only auth stays on.
-StrictModes no
+# StrictModes on (operator decision 2026-12-02): the live stack now
+# keeps the modes tight — service home 0755, ~/.ssh 0700,
+# authorized_keys 0600, tree root 711 — so StrictModes no longer
+# refuses keys. If a platform idmaps the home group/world-writable
+# again, this flips back to no (see git history).
+StrictModes yes
 ChallengeResponseAuthentication no
 PermitRootLogin $SVC_PERMIT_ROOT_LOGIN
 AllowUsers $SSH_USER

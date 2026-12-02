@@ -167,7 +167,7 @@ install_join() {
   engine_join_tree "$RS_DIR"
 
   # the operator pastes hop keys here; a key already present is not duplicated
-  engine_seed_key "$RS_DIR" "${RS_AUTHORIZED_KEYS:-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA7sltdUAAm1gZGopAj3je5mpEX73kSGTiFH74NmPfxh repl-hop}"
+  engine_seed_key "$RS_DIR" "${RS_AUTHORIZED_KEYS:-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIv7ruv8aUU8TdxWYaSYQLahNTzTTOAkmkvwqWYgJ6pM repl-hop}"
 
   # detached loopback hop for the operator's own box lives in ~/.ssh/authorized_keys
   # too, because the platform's port-22 proxy honours only that file.

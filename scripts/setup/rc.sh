@@ -609,6 +609,24 @@ EOF
     printf 'export %s="%s"\n' "$var" "${!var}"
   done
   rc_path_lines
+  # Node >= 26 pairs with npm >= 12, which blocks dependency install
+  # scripts not covered by allowScripts. This fleet installs pinned,
+  # vetted packages only, so when node is >= 26 the session allows all
+  # install scripts outright — persistent via ~/.npmrc (covers
+  # non-interactive npm too, unlike the env var in the managed block).
+  # Guarded on the major version; skipped when already true so sourcing
+  # rc doesn't rewrite ~/.npmrc every time.
+  cat <<'EOF'
+# npm install-script policy (Node >= 26): allow all install scripts.
+if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+  _node_v="$(node -v 2>/dev/null)"; _node_v="${_node_v#v}"; _node_major="${_node_v%%.*}"
+  case "$_node_major" in
+    ''|*[!0-9]*) : ;;
+    *) if [ "$_node_major" -ge 26 ] && [ "$(npm config get dangerously-allow-all-scripts 2>/dev/null)" != "true" ]; then npm config set dangerously-allow-all-scripts=true; fi ;;
+  esac
+  unset _node_v _node_major
+fi
+EOF
   printf '# <<< toolchain <<<\n'
 }
 

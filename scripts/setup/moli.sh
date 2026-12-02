@@ -77,7 +77,7 @@ TOUR_LINKS=https://replit.com/@you/this-project,https://replit.com/@you/other-pr
 # TOUR_COOKIES=/path/to/cookies.json
 
 # Tour shape (defaults shown — the proven fleet config):
-# TOUR_DWELL_S=60            seconds the tab is held per stop
+# TOUR_DWELL_S=30            seconds the tab is held per stop
 # TOUR_GAP_S=0               sleep between stops, tab closed
 # TOUR_MAX_EARLY_FAILURES=3  consecutive failed stops before the tour aborts (0 = never)
 

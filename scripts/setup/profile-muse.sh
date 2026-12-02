@@ -982,6 +982,17 @@ mkdir -p "$LOGDIR"
 # proved it (chmod 711 held, but the unlock never ran).
 chmod 711 "$HOME"
 if [[ "$SSH_USER" != root ]]; then
+  # Ensure the service user exists BEFORE reading its shadow entry:
+  # /etc/passwd is ephemeral, so on a redeploy restore the user may
+  # not exist yet — getent shadow then exits 2 with empty output,
+  # the case below silently misses, and start_sshd (called after
+  # this block) re-creates the user LOCKED ('!', useradd's default).
+  # That is why redeploys #160–#165 kept the unlock from ever running
+  # while chmod 711 held: the unlock ran before the user existed.
+  # (Mechanism proven 2026-12-02: getent shadow on a missing user
+  # exits 2 empty; useradd without -p creates the account with '!'.)
+  # Mirror start_sshd's creation so the user is present here.
+  id "$SSH_USER" >/dev/null 2>&1 || useradd -d "$SVC_HOME" -s /bin/bash "$SSH_USER"
   _pw="$(/usr/bin/getent shadow "$SSH_USER" 2>/dev/null | cut -d: -f2 || true)"
   case "$_pw" in
     '!'|'!!') /usr/sbin/usermod -p '*' "$SSH_USER" 2>/dev/null || true ;;

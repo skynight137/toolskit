@@ -17,7 +17,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Location map after the S5c move (this profile lives in scripts/setup/
 # and so do ALL the setup lanes now — the tree is shared, the machine
 # kind is --machine, not a directory):
-SETUP_LIB_DIR="$SCRIPT_DIR"               # scripts/setup — core.sh, join.sh (engine), profiles, every lane
+SETUP_LIB_DIR="$SCRIPT_DIR"               # scripts/setup — core.sh, connect-tailnet.sh (engine), profiles, every lane
 # scripts/replit — REPL-ONLY payloads: the runtime files a repl box
 # executes (dotreplit.py, the probes, the chromium
 # launcher) plus the nix machinery the lanes invoke (nixenv,
@@ -146,7 +146,7 @@ done < <(compgen -e)
 # Source order matters only for the top-level setup each module runs at
 # source time (common initialises env/paths first; cli runs main last).
 source "$SETUP_LIB_DIR/core.sh"
-source "$SETUP_LIB_DIR/join.sh"  # shared join engine (S3)
+source "$SETUP_LIB_DIR/connect-tailnet.sh"  # shared connect engine (S3)
 source "$SETUP_LIB_DIR/../replit/common.sh"  # repl-only env/paths/wiring (not loaded under muse)
 source "$SETUP_LIB_DIR/ui_menu.sh"
 source "$SETUP_LIB_DIR/bin.sh"
@@ -170,7 +170,7 @@ source "$SETUP_LIB_DIR/ffmpeg.sh"
 source "$SETUP_LIB_DIR/cloudflared.sh"
 source "$SETUP_LIB_DIR/tailscale.sh"
 source "$SETUP_LIB_DIR/sshx.sh"
-source "$SETUP_LIB_DIR/join-repl.sh"  # the repl join LANE (install_join); join.sh above is the shared engine
+source "$SETUP_LIB_DIR/connect-tailnet-repl.sh"  # the repl connect LANE (install_connect); connect-tailnet.sh above is the shared engine
 source "$SETUP_LIB_DIR/camofox.sh"
 source "$SETUP_LIB_DIR/lightpanda.sh"
 source "$SETUP_LIB_DIR/moli.sh"

@@ -7,9 +7,9 @@
 # shim forwards each one to the CC on muse-hop over `tailscale nc`. This
 # loop only keeps the shim alive — it starts it when no live shim holds
 # the pidfile and restarts it when it dies, checking every
-# CRASH_SHIM_CHECK_S (default 60). Started detached by the join lane
-# (setup/join-repl.sh) once tailscaled is up; a workspace stop kills it
-# with everything else and the next boot's join starts it again.
+# CRASH_SHIM_CHECK_S (default 60). Started detached by the connect lane
+# (setup/connect-tailnet-repl.sh) once tailscaled is up; a workspace stop kills it
+# with everything else and the next boot's connect starts it again.
 #
 # Dedup: a pidfile in the workspace crash-shim dir; a second start while
 # a live loop holds it exits quietly. The shim itself is also deduped by

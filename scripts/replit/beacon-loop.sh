@@ -3,9 +3,9 @@
 #
 # Design: heavenly-host designs/beacon-cc.md. The one-shot tsbeacon.sh
 # does the reporting; this loop only wakes it every BEACON_INTERVAL_S
-# (default 300). Started detached by the join lane (setup/join-repl.sh)
+# (default 300). Started detached by the connect lane (setup/connect-tailnet-repl.sh)
 # once tailscaled is up; a workspace stop kills it with everything else
-# and the next boot's join starts it again. No resident interpreter —
+# and the next boot's connect starts it again. No resident interpreter —
 # between runs the loop is a plain `sleep`.
 #
 # Wake trigger (B): on the first post after (re)start, the loop also runs

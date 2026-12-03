@@ -25,7 +25,7 @@
 #                   whose upstreams are cross-platform. Windows gets
 #                   no install legs — the lanes target unix layout and
 #                   binaries; its coverage is the payload checks.
-#                   Excluded: --join (needs a live tailnet auth key; its
+#                   Excluded: --connect (needs a live tailnet auth key; its
 #                   install half is the tailscale leg), --zsh (Nix
 #                   profile lane, not a direct-binary install), and the
 #                   tailscale lane on macOS (upstream publishes no
@@ -82,8 +82,8 @@ jobs:
               - 'scripts/setup/ui_menu.sh'
               - 'scripts/setup/bin.sh'
               - 'scripts/setup/profile-*.sh'
-              - 'scripts/setup/join.sh'
-              - 'scripts/setup/join-repl.sh'
+              - 'scripts/setup/connect-tailnet.sh'
+              - 'scripts/setup/connect-tailnet-repl.sh'
               - 'scripts/setup/hermes_chromium.sh'
               - 'tests/tool-setup.sh'
             ci:

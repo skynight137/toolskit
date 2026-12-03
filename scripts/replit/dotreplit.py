@@ -133,7 +133,7 @@ def fleet_errors(doc, text, role, template=False):
                 f"{p.get('externalPort')} (identity rule)")
     if role in ("leader", "commander"):
         ue = doc.get("userenv", {}).get("shared", {})
-        for k in ("TAILSCALE_AUTH_KEY",):
+        for k in ("TS_AUTHKEY",):
             if k not in ue:
                 errs.append(f"[userenv.shared] missing {k} (fleet-vars rule)")
             elif not ue[k] and not template:

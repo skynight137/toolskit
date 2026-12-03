@@ -3,7 +3,7 @@
 # (payload-store on muse-hop, port 8099) over `tailscale nc`.
 #
 # Design: designs/beacon-cc.md in the heavenly-host repo. Fleet copy:
-# this file ships with toolskit so every joined box carries it; the
+# this file ships with toolskit so every connected box carries it; the
 # heavenly-host tools/ original is the pilot artifact it derives from.
 # Machine stats ONLY — no secrets, no user data. If the POST fails, the
 # payload is buffered in the
@@ -13,10 +13,10 @@
 # deadlock the loop (repl-110, 2026-11-12: a byte-capped backlog cut a
 # line mid-string and every later post answered 400).
 #
-# Usage: tsbeacon.sh [node-name]   (default: TAILSCALE_NODE_NAME from the
+# Usage: tsbeacon.sh [node-name]   (default: TS_HOSTNAME from the
 #        box's .replit userenv, else hostname)
 # Env:   STORE_HOST (default muse-hop IP at authoring), STORE_PORT (8099),
-#        TS_BIN, TS_SOCK (fleet join defaults), BEACON_BUFFER,
+#        TS_BIN, TS_SOCK (fleet connect defaults), BEACON_BUFFER,
 #        CF_BEACON_URL (default the live cf-hh Worker; empty = skip CF).
 # Dual-write: the same body is POSTed to BOTH the muse-hop payload-store
 # (primary: drives the fleet health watch, owns the backlog + exit code)
@@ -27,7 +27,7 @@ set -u
 WS="$HOME/workspace"
 NODE="${1:-}"
 if [ -z "$NODE" ]; then
-  NODE=$(sed -n 's/^TAILSCALE_NODE_NAME = "\(.*\)"/\1/p' "$WS/.replit" 2>/dev/null | head -1)
+  NODE=$(sed -n 's/^TS_HOSTNAME = "\(.*\)"/\1/p' "$WS/.replit" 2>/dev/null | head -1)
   [ -n "$NODE" ] || NODE=$(hostname)
 fi
 HOST="${STORE_HOST:-100.113.127.73}"

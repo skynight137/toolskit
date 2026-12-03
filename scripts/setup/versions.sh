@@ -68,8 +68,8 @@ CLOUDFLARED_RELEASE_BASE="https://github.com/cloudflare/cloudflared/releases/dow
 # machines (the muse profile's old TSVER copy is gone). The tarball name
 # embeds the version, and each archive has a `<tarball>.sha256` next to
 # it (verified).
-TAILSCALE_VERSION="1.104.7"
-TAILSCALE_PKGS_BASE="https://pkgs.tailscale.com/stable"
+TS_VERSION="1.104.7"
+TS_PKGS_BASE="https://pkgs.tailscale.com/stable"
 # sshx: collaborative web terminal. Its GitHub releases carry NO assets at all
 # (checked: v0.4.1 has none); the canonical artifact is the versionless S3
 # tarball the sshx.io/get script pulls. No checksum published.

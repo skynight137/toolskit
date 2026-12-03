@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Lifecycle test for the join bridge: install -> detached uninstall -> assertions -> (rejoin
+# Lifecycle test for the connect bridge: install -> detached uninstall -> assertions -> (reconnect
 # from the operator box). RUN THIS ON THE TARGET BOX. The uninstall leg is detached because it
 # kills tailscaled and takes the tailnet leg (and the session) with it; results are written to
-# $HOME/lifecycle.out, which you read after rejoining.
+# $HOME/lifecycle.out, which you read after reconnecting.
 #
 # Planted foreign state (another Host block, a 22-era known_hosts line, a foreign authorized
 # key) is what proves the sweep is narrow: those must survive untouched.
@@ -10,7 +10,7 @@ set -u
 cd "${REPL_HOME:-$HOME/workspace}" || exit 1
 S="${SETUP_SH:-${REPL_HOME:-$HOME/workspace}/.agents/skills/replit/scripts/setup.sh}"  # payload setup.sh (repo layout: scripts/setup.sh --machine repl — override with SETUP_SH)
 TS="${REPL_HOME:-$HOME/workspace}/.local/bin/tailscale"
-SOCK="${TAILSCALE_SOCKET:-${TAILSCALE_STATE_DIR:-${XDG_STATE_HOME:-${REPL_HOME:-$HOME/workspace}/.local/state}/tailscale}/tailscaled.sock}"
+SOCK="${TS_SOCKET:-${TS_STATE_DIR:-${XDG_STATE_HOME:-${REPL_HOME:-$HOME/workspace}/.local/state}/tailscale}/tailscaled.sock}"
 OUT="$HOME/lifecycle.out"
 : >"$OUT"
 exec >>"$OUT" 2>&1
@@ -38,7 +38,7 @@ printf 'gh.example.com ssh-ed25519 AAAAforeign\n[127.0.0.1]:6800 ssh-ed25519 AAA
 printf 'ssh-ed25519 AAAAother other-key\n' >"$HOME/.ssh/authorized_keys"
 
 say "== INSTALL =="
-TAILSCALE_NODE_NAME="${TAILSCALE_NODE_NAME:-$(hostname)}" bash $S --tailscale -j 2>&1 \
+TS_HOSTNAME="${TS_HOSTNAME:-$(hostname)}" bash $S --tailscale -j 2>&1 \
   | tail -8
 say "sshd-up: $( (exec 3<>/dev/tcp/127.0.0.1/6800) 2>/dev/null && echo yes || echo no)"
 say "node-ip: $($TS --socket="$SOCK" ip -4 2>/dev/null)"
@@ -53,7 +53,7 @@ for _ in $(seq 1 40); do grep -q 'dibiarkan (hapus manual)' "$HOME/clean.log" 2>
   say "sshd-up-after: $( (exec 3<>/dev/tcp/127.0.0.1/6800) 2>/dev/null && echo yes || echo no)   # expect no"
   say "socket-after: $([ -S "$SOCK" ] && echo present || echo gone)   # expect gone"
   say "processes-left: $(pgrep -af '[s]shd_config|[t]ailscaled --tun' | wc -l)   # expect 0"
-  say "state-dir: $([ -d "${RS_DIR:-${REPL_HOME:-$HOME/workspace}/.ssh/join-tailnet}" ] && echo present || echo gone)   # expect gone"
+  say "sshd-config: $([ -f "${RS_DIR:-${REPL_HOME:-$HOME/workspace}/.ssh}/sshd_config" ] && echo present || echo gone)   # expect gone"
   say "-- clean.log --";  sed -n '1,40p' "$HOME/clean.log"
   say "-- config --";     cat "$HOME/.ssh/config"        # peer block gone, github.com + other-box intact
   say "-- known_hosts --"; cat "$HOME/.ssh/known_hosts"  # :6800 line gone, others intact

@@ -117,7 +117,7 @@ manifest_sweep() {
 # tool's installer creates, mirroring what its clean_<tool> removes (user
 # data a clean preserves — ollama models, camofox server state, wiki data —
 # is NOT recorded, so a sweep can never take it). Called by run_install_step
-# after a successful install. tailscale/join are deliberately absent: their
+# after a successful install. tailscale/connect are deliberately absent: their
 # state is a live daemon + node identity, owned by clean_tailscale's own
 # explicit logic, not by a path list.
 manifest_record_for() {

@@ -44,7 +44,7 @@ main() {
       && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG \
       && ! $INSTALL_CAMOFOX && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI \
       && ! $INSTALL_TOR \
-      && ! $INSTALL_CLOUDFLARED && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_JOIN; then
+      && ! $INSTALL_CLOUDFLARED && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT; then
       die "No tools selected. Aborting."
     fi
   else
@@ -129,9 +129,9 @@ main() {
   $INSTALL_CLOUDFLARED && run_install_step cloudflared      install_cloudflared
   $INSTALL_TAILSCALE && run_install_step tailscale         install_tailscale
   $INSTALL_SSHX     && run_install_step sshx               install_sshx
-  if $INSTALL_JOIN; then
+  if $INSTALL_CONNECT; then
     $INSTALL_TAILSCALE || run_install_step tailscale install_tailscale
-    run_install_step join install_join
+    run_install_step connect install_connect
   fi
   $INSTALL_CAMOFOX  && run_install_step camofox            install_camofox
   $INSTALL_LIGHTPANDA && run_install_step lightpanda       install_lightpanda

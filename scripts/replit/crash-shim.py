@@ -10,10 +10,10 @@ carrier proven to work from a box (same held-open-stdin pattern as
 tsbeacon.sh). Reports spool to disk when muse-hop is down and are retried
 every 60s, so a dark VM costs delay, not loss.
 
-Env: SHIM_PORT (18099), SHIM_NODE (default TAILSCALE_NODE_NAME from
+Env: SHIM_PORT (18099), SHIM_NODE (default TS_HOSTNAME from
 .replit, else hostname), STORE_HOST (100.113.127.73), STORE_PORT (8099),
-TS_BIN, TS_SOCK (fleet join defaults). Started by crash-shim-loop.sh
-(supervisor, spawned by the join lane); the camofox server's
+TS_BIN, TS_SOCK (fleet connect defaults). Started by crash-shim-loop.sh
+(supervisor, spawned by the connect lane); the camofox server's
 CAMOFOX_CRASH_REPORT_URL (set in the camofox env snippet by setup.sh
 --camofox) points at this shim. Design: heavenly-host
 docs/camofox-collector-investigation.md.
@@ -41,7 +41,7 @@ if not NODE:
     try:
         with open(os.path.join(WS, ".replit")) as f:
             for line in f:
-                if line.startswith("TAILSCALE_NODE_NAME"):
+                if line.startswith("TS_HOSTNAME"):
                     NODE = line.split("=", 1)[1].strip().strip('"')
                     break
     except OSError:

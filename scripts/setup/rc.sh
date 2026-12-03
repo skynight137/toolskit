@@ -41,16 +41,24 @@ Options:
                         no checksum published upstream). See references/exposing-ports.md
   -ts, --tailscale          Install tailscale + tailscaled saja (userspace client, SHA256-verified
                         dari pkgs.tailscale.com). Biner ke XDG_BIN_HOME, state node ke
-                        \$TAILSCALE_DATA_DIR (PRESERVED oleh --clean tailscale). Tak ada
+                        \$TS_DATA_DIR (PRESERVED oleh --clean tailscale). Tak ada
                         proses dinyalakan.
-  --join, -j            Join tailnet: install tailscale bila belum ada, siapkan sshd key-only
-                        ($RS_PORT) + ~/.ssh persisten, nyalakan sshd + tailscaled, lalu
-                        \`tailscale up\` dengan TAILSCALE_AUTH_KEY. Run pertama butuh
-                        TAILSCALE_AUTH_KEY=tskey-... di depan; boot berikutnya pakai
+  --connect              Connect to tailnet: install tailscale bila belum ada, siapkan lane SSH
+                        (OpenSSH key-only di $RS_PORT, atau Tailscale SSH bila --ssh)
+                        + ~/.ssh persisten, nyalakan daemon lane + tailscaled, lalu
+                        \`tailscale up\` dengan TS_AUTHKEY. Run pertama butuh
+                        TS_AUTHKEY=tskey-... di depan; boot berikutnya pakai
                         identitas node tersimpan.
+  --ssh                  Modifier untuk --connect: pilih lane Tailscale SSH
+                        (\`tailscale set --ssh\`) sebagai SATU-SATUNYA lane SSH node ini —
+                        server OpenSSH tidak dirender/dijalankan. Tanpa --ssh, lane SSH
+                        adalah OpenSSH (sshd key-only di $RS_PORT). Di profil repl
+                        --ssh hanya memberi warning (Tailscale SSH rusak di sana:
+                        be-child EPERM) dan OpenSSH tetap jadi lane. Default per
+                        profil: muse pakai --ssh (TS-SSH), repl tanpa --ssh (OpenSSH).
   -w, --workflow  Modifier entri workflow .replit: log dialirkan ke terminal dan
-                        proses TIDAK keluar (job tidak dianggap selesai). Implisit --join,
-                        jadi pasangannya \`--tailscale --join --workflow\`.
+                        proses TIDAK keluar (job tidak dianggap selesai). Implisit --connect,
+                        jadi pasangannya \`--tailscale --connect --workflow\`.
   -sx, --sshx               Install sshx (collaborative web terminal; direct binary)
   -cm, --camofox            Install Camofox (npm-global @askjo/camofox-browser: anti-detection
                         Firefox server + MCP adapter). Provisions the package-pinned
@@ -86,7 +94,7 @@ Options:
                         See references/llm-wiki-server.md
   -d, --doctor              Verify the toolchain (no install) — prints versions and flags
   -pi, --purge-identity      With --clean tailscale: also delete the tailnet node
-                        identity (state file). Default is to KEEP it, so a rejoin
+                        identity (state file). Default is to KEEP it, so a reconnect
                         reuses the same node instead of stacking a new machine in
                         the admin console; purge only when you really want a new one.
   -fx, --fix                Rewrite ALL wiring without deleting/reinstalling any
@@ -108,7 +116,7 @@ Options:
                         claude|hermes|ori|camofox|lightpanda|hermes-chromium|llm-wiki|
                         rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx
                         removes one tool
-                        (tailscale = biner + sshd join + state + wiring ssh).
+                        (tailscale = biner + sshd connect + state + wiring ssh).
                         Flag-driven cleanup prompts for confirmation
                         unless -y/--yes is given.
                         USER DATA: tools that own it are handled safely —
@@ -150,7 +158,7 @@ parse_args() {
     case "$1" in
       -a|--all)                  INSTALL_ALL=true ;;
       -at|--android-tools)       INSTALL_ANDROID=true ;;
-      # -j is JAVA only (lane split, PR #186). Join takes --join or -w;
+      # -j is JAVA only (lane split, PR #186). Connect takes --connect or -w;
       # a second -j arm for join once sat below and was unreachable —
       # stale '-j -w' workflow args silently installed a JDK instead.
       -j|--java)                 INSTALL_JAVA=true ;;
@@ -169,14 +177,18 @@ parse_args() {
       -cf|--cloudflared)         INSTALL_CLOUDFLARED=true ;;
       -ts|--tailscale)           INSTALL_TAILSCALE=true ;;
       -sx|--sshx)                INSTALL_SSHX=true ;;
-      # --join is the canonical join flag (every fleet .replit carries it).
-      # PR #189 removed the old '-j|--join' arm as "unreachable" — wrong:
-      # a case arm 'a|b' is dead only for the alternatives shadowed by an
-      # earlier arm; -j was shadowed by -j|--java, --join was NOT, so the
-      # removal killed --join fleet-wide (repl-10 join log 2026-11-11:
-      # "Unknown option '--join'"). This arm restores --join alone.
-      --join)                    INSTALL_JOIN=true; INSTALL_TAILSCALE=true ;;
-      -w|--workflow)             INSTALL_JOIN=true; INSTALL_TAILSCALE=true; WF=true ;;
+      # --connect is the canonical connect flag (every fleet .replit carries it).
+      # Renamed from --join (2026-12-03): --join is gone, no alias — the fleet
+      # is reachable for a fast update. History: PR #189 removed the old
+      # '-j|--join' arm as "unreachable" — wrong: a case arm 'a|b' is dead only
+      # for the alternatives shadowed by an earlier arm; -j was shadowed by
+      # -j|--java, --join was NOT, so the removal killed --join fleet-wide
+      # (repl-10 join log 2026-11-11: "Unknown option '--join'"). This arm is
+      # the same arm, renamed to --connect. --connect takes NO short flag
+      # (-j is java).
+      --connect)                    INSTALL_CONNECT=true; INSTALL_TAILSCALE=true ;;
+      --ssh)                        TS_SSH=true ;;
+      -w|--workflow)             INSTALL_CONNECT=true; INSTALL_TAILSCALE=true; WF=true ;;
       -cm|--camofox)             INSTALL_CAMOFOX=true ;;
       -lp|--lightpanda)          INSTALL_LIGHTPANDA=true ;;
       -mo|--moli)                INSTALL_MOLI=true ;;
@@ -186,7 +198,7 @@ parse_args() {
       -d|--doctor)               DOCTOR=true ;;
       -fx|--fix)                 FIX=true ;;
       -ls|--list|--show)         LIST_STATE=true ;;
-      -pi|--purge-identity)      TAILSCALE_PURGE_IDENTITY=true; export TAILSCALE_PURGE_IDENTITY ;;
+      -pi|--purge-identity)      TS_PURGE_IDENTITY=true; export TS_PURGE_IDENTITY ;;
       -c|--clean)
         CLEAN=true
         # Optional target: 'all' (or --all) = full wipe, a tool name =
@@ -226,7 +238,7 @@ parse_args() {
      && ! $INSTALL_HERMES && ! $INSTALL_ORI && ! $INSTALL_RCLONE \
      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG \
      && ! $INSTALL_CAMOFOX && ! $INSTALL_CLOUDFLARED \
-     && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_JOIN \
+     && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT \
      && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI \
      && ! $INSTALL_TOR \
      && ! $DOCTOR && ! $FIX && ! $LIST_STATE; then
@@ -250,7 +262,7 @@ parse_args() {
     INSTALL_CLOUDFLARED=true
     INSTALL_TAILSCALE=true
     INSTALL_SSHX=true
-    INSTALL_JOIN=true
+    INSTALL_CONNECT=true
     INSTALL_CAMOFOX=true
     INSTALL_HERMES_CHROMIUM=true
   fi
@@ -966,7 +978,7 @@ _REGISTRY_ENV_VARS=(YARN_REGISTRY YARN_NPM_REGISTRY_SERVER PIP_INDEX_URL \
 # it here keeps a stale .replit entry or an inherited platform value from
 # being resurrected as a tool var (the Nix bundle must never come back —
 # see the TLS block).
-# TAILSCALE_NODE_NAME is retired from the rc on purpose: which name a box answers
+# TS_HOSTNAME is retired from the rc on purpose: which name a box answers
 # to is the operator's per-machine choice, pinned on the workflow args (or a Replit
 # secret). The managed block would otherwise re-adopt its own old line forever and
 # re-export a stale name into every shell.
@@ -975,7 +987,7 @@ _FIXED_RC_ENV_VARS=("${_REGISTRY_ENV_VARS[@]}" \
   npm_config_dangerously_allow_all_scripts NIX_SSL_CERT_FILE \
   SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE \
   GIT_SSL_CAINFO AWS_CA_BUNDLE \
-  TAILSCALE_NODE_NAME)
+  TS_HOSTNAME)
 
 # Carry forwards tool vars a previous run left in [userenv.shared] WITHOUT
 # needing their installer to re-run this time. Candidates are restricted to

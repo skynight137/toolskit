@@ -10,9 +10,9 @@
 # BEACON_WATCHDOG_CHECK_S (default 60) and restarts the loop when it is
 # dead OR when it is alive but has stopped posting (repl-44, 2026-11-14:
 # loop alive, no beacon for ~7 min — blocked inside a hung tsbeacon
-# post). Started detached by the join lane (setup/join-repl.sh) once
+# post). Started detached by the connect lane (setup/connect-tailnet-repl.sh) once
 # tailscaled is up; a workspace stop kills it with everything else and
-# the next boot's join starts it again.
+# the next boot's connect starts it again.
 #
 # Dedup: a pidfile in the workspace beacon-watchdog dir; a second start
 # while a live watchdog holds it exits quietly. The loop itself is also

@@ -30,7 +30,7 @@ check() {
 mkdir -p "$TMP/home/workspace/.local/state/workflow-logs/round1"
 mkdir -p "$TMP/home/workspace/.config/beacon"
 printf 'verdict=SHELL repl-119 2026-11-12T16:22:02Z\n' > "$TMP/home/workspace/.local/state/workflow-logs/round1/round1.shell.exec.0"
-printf 'TAILSCALE_NODE_NAME = "test-node"\n' > "$TMP/home/workspace/.replit"
+printf 'TS_HOSTNAME = "test-node"\n' > "$TMP/home/workspace/.replit"
 
 # --- test transport: plain nc in place of `tailscale nc` ------------------
 cat > "$TMP/tsbin" <<'EOF'

@@ -8,9 +8,9 @@
 # it just had nothing watching it. This loop keeps it alive instead: it
 # checks every MCP_WATCHDOG_CHECK_S (default 60) and restarts the server
 # when its process is dead OR when its /health stops answering.
-# Started detached by the join lane (setup/join-repl.sh) once tailscaled
+# Started detached by the connect lane (setup/connect-tailnet-repl.sh) once tailscaled
 # is up; a workspace stop kills it with everything else and the next
-# boot's join starts it again.
+# boot's connect starts it again.
 #
 # Layout: the server file lives in this repo (scripts/replit/mcp-server.mjs)
 # but is NEVER run from the repo path — it writes logs/ beside itself, and
@@ -100,7 +100,7 @@ resolve_node() {
   return 1
 }
 
-# Best-effort: the server tolerates an empty MCP_TAILSCALE_IP (it reports
+# Best-effort: the server tolerates an empty MCP_TS_IP (it reports
 # null). The tailscale binary + socket live in different places per box,
 # so probe the candidates in order.
 resolve_ts_ip() {
@@ -108,7 +108,7 @@ resolve_ts_ip() {
   if command -v tailscale >/dev/null 2>&1; then _bin="$(command -v tailscale)";
   elif [ -x "$WS/.local/bin/tailscale" ]; then _bin="$WS/.local/bin/tailscale";
   else return 1; fi
-  for _sock in "${TAILSCALE_SOCKET:-}" \
+  for _sock in "${TS_SOCKET:-}" \
       "$WS/.local/state/tailscale/tailscaled.sock" \
       "$WS/.local/share/tailscale/state/tailscaled.sock" \
       "$HOME/.local/state/tailscale/tailscaled.sock"; do
@@ -187,7 +187,7 @@ start_server() {
   _ip="$(resolve_ts_ip || true)"
   (
     cd "$RUNTIME_DIR" || exit 1
-    if [ -n "${_ip:-}" ]; then export MCP_TAILSCALE_IP="$_ip"; fi
+    if [ -n "${_ip:-}" ]; then export MCP_TS_IP="$_ip"; fi
     if command -v setsid >/dev/null 2>&1; then
       setsid nohup "$_node" "$SERVER_FILE" --port "$PORT" > logs/server.log 2>&1 </dev/null &
     else

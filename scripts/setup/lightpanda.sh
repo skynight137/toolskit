@@ -111,7 +111,7 @@ lightpanda_venv_ok() {
 
 # Lane-start preflight for the venv step. Creating the venv needs uv
 # or a venv-CAPABLE python3 — a bare python3 is not enough, it must
-# bring the venv + ensurepip modules. A fresh Replit join shell has
+# bring the venv + ensurepip modules. A fresh Replit connect shell has
 # NEITHER (no uv, no python3 on PATH), so without this check the lane
 # died mid-run, after the ~77 MB binary download. Die here instead,
 # before any download, naming the remedy. A healthy existing venv

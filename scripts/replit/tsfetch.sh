@@ -15,7 +15,7 @@
 #         used on muse-hop to create/update the gist)
 # Env:   STORE_HOST (default muse-hop IP at authoring; prefer the name your
 #        tailscaled resolves, or override), STORE_PORT (8099),
-#        TS_BIN, TS_SOCK (fleet join defaults below).
+#        TS_BIN, TS_SOCK (fleet connect defaults below).
 set -eu
 
 # Gist-raw mode: tsfetch.sh --gist-raw <raw-url> <dest-path> [expected-sha256]

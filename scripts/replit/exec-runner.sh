@@ -25,7 +25,7 @@
 #   3. Retry any buffered result POSTs.
 #
 # Started detached (setsid nohup) once tailscaled is up; a workspace
-# stop kills it with everything else and the next boot's join starts
+# stop kills it with everything else and the next boot's connect starts
 # it again. No resident interpreter — between polls it is a plain
 # `sleep`. Dedup via pidfile; a second start while a live loop holds
 # it exits quietly. Config is big-env (system env wins, no .env read):
@@ -37,7 +37,7 @@ WS="${REPL_HOME:-$HOME/workspace}"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-}")" 2>/dev/null && pwd)"
 NODE="${1:-}"
 if [ -z "$NODE" ]; then
-  NODE=$(sed -n 's/^TAILSCALE_NODE_NAME = "\(.*\)"/\1/p' "$WS/.replit" 2>/dev/null | head -1)
+  NODE=$(sed -n 's/^TS_HOSTNAME = "\(.*\)"/\1/p' "$WS/.replit" 2>/dev/null | head -1)
   [ -n "$NODE" ] || NODE=$(hostname)
 fi
 HOST="${STORE_HOST:-100.113.127.73}"

@@ -3,8 +3,8 @@
 # usage: probe-tailnet-peers.sh [port] [socks-port]
 #
 # Answers "which machines can we actually remote into" with evidence instead of a
-# promise: a peer is only a target once it is online, has run `setup.sh --tailscale --join
-# --join` there, and carries the hop key. Tailscale's own funnel-ingress nodes are
+# promise: a peer is only a target once it is online, has run `setup.sh --tailscale --connect
+# --connect` there, and carries the hop key. Tailscale's own funnel-ingress nodes are
 # skipped. Survey, not a gate: always exits 0.
 #
 # Needs netcat-openbsd (`-X 5`). Without it, fall back per peer to
@@ -13,8 +13,8 @@ set -uo pipefail
 
 port="${1:-6800}"
 socks="${2:-1055}"
-state="${TAILSCALE_STATE_DIR:-${XDG_STATE_HOME:-${REPL_HOME:-$HOME/workspace}/.local/state}/tailscale}"
-sock="${TAILSCALE_SOCKET:-$state/tailscaled.sock}"
+state="${TS_STATE_DIR:-${XDG_STATE_HOME:-${REPL_HOME:-$HOME/workspace}/.local/state}/tailscale}"
+sock="${TS_SOCKET:-$state/tailscaled.sock}"
 tsc="$(command -v tailscale || printf '%s' "${XDG_BIN_HOME:-$HOME/.local/bin}/tailscale")"
 nc_bin="$(command -v nc || printf '%s' /repl/tools/bin/nc)"
 

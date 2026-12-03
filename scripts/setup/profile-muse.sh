@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup.sh — stand up the remote-access stack on a FRESH Muse VM
 # (the muse-test pattern: a second Muse instance you can redeploy freely
-# and use as an end-to-end join target, the way repl-test serves Replit).
+# and use as an end-to-end connect target, the way repl-test serves Replit).
 #
 # What it installs (all inside the persistent tree):
 #   ~/.ssh/                     canonical ssh store + sshd stack + configs
@@ -32,13 +32,13 @@
 #                               also get ~/.ssh as a symlink -> <ws>/.ssh;
 #                               a fresh box's ~/.ssh IS the store.
 #   Termix user units (when installed under ~/.config/systemd/user/):
-#                               the join re-asserts the /root pointer,
+#                               the connect re-asserts the /root pointer,
 #                               logind, and root lingering on every
 #                               start, so the units auto-start after a
 #                               redeploy (see reassert_termix_user_units).
 #
 # Usage (mirrors the replit setup's shape: phase flags + an interactive
-# menu, instead of one monolith that beelines to the join):
+# menu, instead of one monolith that beelines to the connect):
 #   bash setup.sh                     full setup; on a TTY, opens the menu
 #   bash setup.sh --menu              interactive phase picker (arrow keys)
 #   bash setup.sh --sshd              sshd stack only (users, openssh, keys,
@@ -48,16 +48,18 @@
 #                                     daemon SOCKS 127.0.0.1:9050, tor-browser
 #                                     drives headless Chromium through it;
 #                                     no keeper — the daemon starts on demand)
-#   bash setup.sh --join              start the stack and join the tailnet
+#   bash setup.sh --connect              start the stack and connect to the tailnet
 #                                     (implies --sshd/--tailscale when their
 #                                     outputs are missing)
+#   bash setup.sh --connect --ssh       as above, plus enable Tailscale SSH
+#                                     (\`tailscale set --ssh\`) on the node
 #   bash setup.sh --verify            read-only status
-#   bash setup.sh --start-sshd        start the join sshd (only if down)
-#   bash setup.sh --start-ts          start the node (only if down) + join
+#   bash setup.sh --start-sshd        start the connect sshd (only if down)
+#   bash setup.sh --start-ts          start the node (only if down) + connect
 #   bash setup.sh --loop              run the reverse loop (hop; foreground)
 #   bash setup.sh --check-reverse     probe the forward from the peer
 #   bash setup.sh [--peer <ip>] ...   peer = reverse-forward holder
-#   bash setup.sh [--user <name>] ... stack service user: the user the join
+#   bash setup.sh [--user <name>] ... stack service user: the user the connect
 #                                     sshd runs as and accepts logins for,
 #                                     and the tailscaled run-user. Env
 #                                     RS_SSH_USER sets it too; the flag
@@ -71,12 +73,12 @@
 #                                     the same flag/env, flag wins.
 #
 # Secrets never live in this repo: the operator creates $SSHDIR/.env
-# (mode 600) with TAILSCALE_AUTH_KEY=<key for the tailnet> — setup writes
-# a template and stops short of the join while the key is empty.
+# (mode 600) with TS_AUTHKEY=<key for the tailnet> — setup writes
+# a template and stops short of the connect while the key is empty.
 # The peer (set via --peer or RS_PEER; prefer its MagicDNS name — tailnet
 # IPs are ephemeral and must never be pinned) is the machine that will
 # hold the reverse forwards; its public key must be added to
-# $SSHDIR/join-tailnet/authorized_keys and this VM's client pubkey
+# $SSHDIR/authorized_keys and this VM's client pubkey
 # ($SSHDIR/id_ed25519.pub, printed at the end) to the peer's sshd.
 set -euo pipefail
 
@@ -114,7 +116,7 @@ done < <(compgen -e)
 
 PEER="${RS_PEER:-}" VERIFY=0
 SSH_USER="${RS_SSH_USER:-root}"
-DO_SSHD=0 DO_TAILSCALE=0 DO_JOIN=0 DO_MENU=0 SELECTED=0
+DO_SSHD=0 DO_TAILSCALE=0 DO_CONNECT=0 DO_MENU=0 SELECTED=0
 DO_TOR=0
 DO_START_SSHD=0 DO_START_TS=0 DO_LOOP=0 DO_CHECK_REVERSE=0
 while [[ $# -gt 0 ]]; do
@@ -124,9 +126,9 @@ while [[ $# -gt 0 ]]; do
     --verify) VERIFY=1; shift ;;
     --sshd) DO_SSHD=1; SELECTED=1; shift ;;
     # Tool flags (same names as the repl parser): install the lane, then
-    # run muse_main before the join phases. --tailscale here means the
-    # tailscale LANE (binaries); the join phase (DO_TAILSCALE, set by the
-    # menu / --join implication) delegates to the same lane.
+    # run muse_main before the connect phases. --tailscale here means the
+    # tailscale LANE (binaries); the connect phase (DO_TAILSCALE, set by the
+    # menu / --connect implication) delegates to the same lane.
     -n|--node) INSTALL_NODE=true; SELECTED=1; shift ;;
     -oc|--opencode) INSTALL_OPENCODE=true; SELECTED=1; shift ;;
     -ol|--ollama) INSTALL_OLLAMA=true; SELECTED=1; shift ;;
@@ -145,10 +147,11 @@ while [[ $# -gt 0 ]]; do
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
-    --join) DO_JOIN=1; SELECTED=1; shift ;;
+    --connect) DO_CONNECT=1; SELECTED=1; shift ;;
+    --ssh) TS_SSH=true; SELECTED=1; shift ;;
     # -j is java on the repl parser (rc.sh) — one arg, one meaning.
-    # Join here is --join only; -j dies loudly instead of joining.
-    -j) echo "-j is java; join is --join" >&2; exit 2 ;;
+    # Connect here is --connect only; -j dies loudly instead of connecting.
+    -j) echo "-j is java; connect is --connect" >&2; exit 2 ;;
     --menu) DO_MENU=1; shift ;;
     --start-sshd) DO_START_SSHD=1; SELECTED=1; shift ;;
     --start-ts) DO_START_TS=1; SELECTED=1; shift ;;
@@ -220,7 +223,7 @@ if [[ -n "${RS_SSH_DIR:-}" ]]; then
   SSHDIR="$RS_SSH_DIR"
 elif [[ -n "$_ssh_dir_env" ]]; then
   SSHDIR="$_ssh_dir_env"
-elif [[ -f "$LEGACY_SSHDIR/join-tailnet/sshd_config" || -f "$LEGACY_SSHDIR/.env" ]]; then
+elif [[ -f "$LEGACY_SSHDIR/sshd_config" || -f "$LEGACY_SSHDIR/.env" ]]; then
   SSHDIR="$LEGACY_SSHDIR"
 else
   SSHDIR="$HOME/.ssh"
@@ -277,15 +280,15 @@ REVDIR="$SSHDIR/reverse"
 LOGDIR="$WS/logs"
 # The tailscale lane reads these; pin them to the profile's resolved dirs
 # (the state file IS the node's identity — the profile owns this resolution).
-TAILSCALE_STATE_DIR="$TSDIR"
-TAILSCALE_SOCKET="$TSDIR/tailscaled.sock"
-TAILSCALE_LOG="$LOGDIR/tailscaled.log"
+TS_STATE_DIR="$TSDIR"
+TS_SOCKET="$TSDIR/tailscaled.sock"
+TS_LOG="$LOGDIR/tailscaled.log"
 CLEANENV=(env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy)
 
 say() { printf '\n== %s ==\n' "$*"; }
 
 # ── Stack service user (--user / RS_SSH_USER; flag wins; default root) ──
-# Governs THIS box's stack identity only: the join sshd's run/login user,
+# Governs THIS box's stack identity only: the connect sshd's run/login user,
 # the service home, the tailscaled run-user, and where the sshd-injected
 # session-environment file lives. Peer-side literals (runner@<peer>,
 # User runner in the peer configs) are the PEER's platform user and are
@@ -365,7 +368,7 @@ alloc_claim_port() {
 # stay down (8080: 000). Re-asserting all three lets the units
 # auto-start on their own via default.target.wants — no manual start.
 # Guarded: no-op when the Termix user units are not installed
-# (other Muse VMs never migrated), and never fatal to the join.
+# (other Muse VMs never migrated), and never fatal to the connect.
 reassert_termix_user_units() {
   local user_units="$HOME/.config/systemd/user"
   [[ -f "$user_units/termix-backend.service" ]] || return 0
@@ -391,7 +394,7 @@ reassert_termix_user_units() {
   # (3b) assert the enable took: a silent failure here leaves user@0 down
   # after the next boot with no signal (the 2026-11-20 linger outage:
   # runtime fixed by hand, repo never asserted it). Non-fatal to the
-  # join — the caller swallows the status — but the message is the
+  # connect — the caller swallows the status — but the message is the
   # signal, and the stack-watch heal notices it.
   if ! loginctl show-user root --property=Linger 2>/dev/null | grep -q '^Linger=yes$'; then
     echo "[termix] ASSERT FAILED: linger NOT enabled for root after enable-linger (user@0 will not auto-start)" >&2
@@ -401,7 +404,7 @@ reassert_termix_user_units() {
 }
 
 start_sshd() {
-  # (Re)start the join sshd as $SSH_USER on 6800. Run as root after a
+  # (Re)start the connect sshd as $SSH_USER on 6800. Run as root after a
   # redeploy: /etc/passwd + /run + /root/.ssh are ephemeral; everything
   # else persists. Start-only-if-down; the permission end state is
   # re-asserted on every call (without it, both test boxes needed
@@ -418,7 +421,7 @@ start_sshd() {
   # The store root itself needs the same guarantee, and opening its
   # ancestors is not enough: on a fresh box the store IS ~/.ssh, and
   # the service user must traverse INTO it to reach rootfs/ (the sshd
-  # binary) and join-tailnet/ (config + host key). Nothing pins the
+  # binary) and the sshd files (config + host key), flat in it. Nothing pins the
   # root's creation mode — mkdir inherits the caller's umask (770
   # under the agent shells' 007, 700 under 077; both shut for a
   # non-root service user when the dir is root-owned) — so re-assert
@@ -431,45 +434,41 @@ start_sshd() {
   getent passwd sshd >/dev/null 2>&1 || useradd -r -d /run/sshd -s /usr/sbin/nologin sshd
   mkdir -p /run/sshd && chmod 755 /run/sshd
   mkdir -p "$LOGDIR"
-  # join-tailnet is pinned SHUT: owned by the service user, 700. sshd
-  # (service user) keeps everything it needs — pid write, host key,
-  # config, authorized_keys — as owner; setup runs as root and is
-  # unaffected; nobody else can read, write or traverse. Replaces the
-  # 777 of the 2026-11-02 idmapped-mount workaround: since the host-key
-  # fix every file inside is service-user-owned 600, so the loose dir
-  # mode is no longer load-bearing — it only left the dir's CONTENTS
-  # replaceable by any local user (integrity hole, found 2026-11-07).
-  chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet" 2>/dev/null || true
-  chmod 700 "$SSHDIR/join-tailnet"
+  # The sshd files live flat in $SSHDIR, pinned 600 and service-user-owned
+  # (pid write, host key, config, authorized_keys — sshd as owner; setup
+  # runs as root and is unaffected). $SSHDIR itself stays o+x (traverse
+  # only) — it also holds the client key, .env and rootfs/, so it is not
+  # pinned shut. The 600s are what matter: they replace the 777 of the
+  # 2026-11-02 idmapped-mount workaround (integrity hole, found 2026-11-07).
   if [[ "$SSH_USER" != root ]]; then
     chown "$SSH_USER:$SSH_USER" "$SVC_HOME" 2>/dev/null || true; chmod 755 "$SVC_HOME"
-    if [[ -f "$SSHDIR/join-tailnet/ssh_host_ed25519_key" ]]; then
-      chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || true; chmod 600 "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || true
+    if [[ -f "$SSHDIR/ssh_host_ed25519_key" ]]; then
+      chown "$SSH_USER:$SSH_USER" "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || true; chmod 600 "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || true
     fi
   else
-    if [[ -f "$SSHDIR/join-tailnet/ssh_host_ed25519_key" ]]; then
-      chown root:root "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || true; chmod 600 "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || true
+    if [[ -f "$SSHDIR/ssh_host_ed25519_key" ]]; then
+      chown root:root "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || true; chmod 600 "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || true
     fi
   fi
-  chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/authorized_keys" 2>/dev/null || true; chmod 600 "$SSHDIR/join-tailnet/authorized_keys" 2>/dev/null || true
-  chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/sshd_config" 2>/dev/null || true; chmod 600 "$SSHDIR/join-tailnet/sshd_config" 2>/dev/null || true
+  chown "$SSH_USER:$SSH_USER" "$SSHDIR/authorized_keys" 2>/dev/null || true; chmod 600 "$SSHDIR/authorized_keys" 2>/dev/null || true
+  chown "$SSH_USER:$SSH_USER" "$SSHDIR/sshd_config" 2>/dev/null || true; chmod 600 "$SSHDIR/sshd_config" 2>/dev/null || true
   if [[ "$SSH_USER" != root ]]; then
     chown "$SSH_USER:$SSH_USER" "$SVC_HOME/.ssh/environment" 2>/dev/null || true; chmod 600 "$SVC_HOME/.ssh/environment" 2>/dev/null || true
-    if [[ -f "$SSHDIR/join-tailnet/ssh_host_ed25519_key" ]]; then
-      runuser -u "$SSH_USER" -- test -r "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || { chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/ssh_host_ed25519_key"; chmod 600 "$SSHDIR/join-tailnet/ssh_host_ed25519_key"; }
+    if [[ -f "$SSHDIR/ssh_host_ed25519_key" ]]; then
+      runuser -u "$SSH_USER" -- test -r "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || { chown "$SSH_USER:$SSH_USER" "$SSHDIR/ssh_host_ed25519_key"; chmod 600 "$SSHDIR/ssh_host_ed25519_key"; }
     fi
   else
     chown root:root "$SSHDIR/environment" 2>/dev/null || true; chmod 600 "$SSHDIR/environment" 2>/dev/null || true
   fi
-  if [[ -f "$SSHDIR/join-tailnet/sshd.pid" ]] && kill -0 "$(cat "$SSHDIR/join-tailnet/sshd.pid")" 2>/dev/null; then
-    echo "sshd already running (pid $(cat "$SSHDIR/join-tailnet/sshd.pid"))"; return 0
+  if [[ -f "$SSHDIR/sshd.pid" ]] && kill -0 "$(cat "$SSHDIR/sshd.pid")" 2>/dev/null; then
+    echo "sshd already running (pid $(cat "$SSHDIR/sshd.pid"))"; return 0
   fi
   if [[ "$SSH_USER" != root ]]; then
     runuser -u "$SSH_USER" -- bash -c \
-      "setsid $SSHDIR/rootfs/usr/sbin/sshd -f $SSHDIR/join-tailnet/sshd_config -E $LOGDIR/sshd.log </dev/null >/dev/null 2>&1 & disown"
+      "setsid $SSHDIR/rootfs/usr/sbin/sshd -f $SSHDIR/sshd_config -E $LOGDIR/sshd.log </dev/null >/dev/null 2>&1 & disown"
   else
     bash -c \
-      "setsid $SSHDIR/rootfs/usr/sbin/sshd -f $SSHDIR/join-tailnet/sshd_config -E $LOGDIR/sshd.log </dev/null >/dev/null 2>&1 & disown"
+      "setsid $SSHDIR/rootfs/usr/sbin/sshd -f $SSHDIR/sshd_config -E $LOGDIR/sshd.log </dev/null >/dev/null 2>&1 & disown"
   fi
   local _up=0
   for _ in $(seq 1 10); do
@@ -478,10 +477,10 @@ start_sshd() {
   done
   if [[ "$_up" -eq 0 ]]; then
     # The launch above discards ALL of sshd's output, so a failed
-    # start is otherwise invisible — the join would "succeed" with
+    # start is otherwise invisible — the connect would "succeed" with
     # no sshd listening. Name the log and the usual cause instead of
     # returning silently. (Warning only: exit behavior unchanged.)
-    echo "WARNING: sshd is not answering on port 6800 — the launch failed. Common cause: $SSH_USER cannot traverse into $SSHDIR or read the host key in join-tailnet/. See $LOGDIR/sshd.log"
+    echo "WARNING: sshd is not answering on port 6800 — the launch failed. Common cause: $SSH_USER cannot traverse into $SSHDIR or read the host key in $SSHDIR. See $LOGDIR/sshd.log"
   fi
 }
 
@@ -502,6 +501,7 @@ start_tailscale() {
     runas=(runuser -u "$SSH_USER" --)
     daemon_runas="runuser -u $SSH_USER -- "
   fi
+  mkdir -p "$WS/.local" "$WS/.local/share"
   chmod o+x "$HOME" "$WS" "$WS/.local" "$WS/.local/share"
   # The daemon (service user) must traverse every ancestor of the
   # resolved state dir to reach its socket — wherever TSDIR landed
@@ -513,8 +513,8 @@ start_tailscale() {
     id "$SSH_USER" >/dev/null 2>&1 || useradd -d "$SVC_HOME" -s /bin/bash "$SSH_USER"
   fi
   mkdir -p "$TSDIR/state" "$LOGDIR"
-  # The state tree holds the node identity: pin it shut like
-  # join-tailnet — service-user-owned, 700. tailscaled runs as the
+  # The state tree holds the node identity: pin it shut like the sshd
+  # files in $SSHDIR — service-user-owned, 600. tailscaled runs as the
   # service user (owner keeps full access); the ancestor walk above
   # only adds traverse (o+x) and runs BEFORE this pin, so 700 stands.
   chown "$SSH_USER:$SSH_USER" "$TSDIR" "$TSDIR/state" 2>/dev/null || true
@@ -554,7 +554,7 @@ start_tailscale() {
   fi
   [[ -S "$sock" ]] || { echo "tailscaled socket not ready — see $LOGDIR/tailscaled.log"; return 1; }
   # Wait for a definitive status line: the "Tailscale is starting"
-  # health block can hide a "Logged out." first line and skip the join.
+  # health block can hide a "Logged out." first line and skip the connect.
   local STATE=""
   for _ in $(seq 1 15); do
     STATE="$("${runas[@]}" "${TSENV[@]}" $tsctl status 2>&1 | head -1 || true)"
@@ -563,13 +563,19 @@ start_tailscale() {
   done
   echo "status: $STATE"
   if [[ "$STATE" == "Logged out." ]]; then
-    if [[ -n "${TAILSCALE_AUTH_KEY:-}" ]]; then
+    if [[ -n "${TS_AUTHKEY:-}" ]]; then
       "${runas[@]}" "${TSENV[@]}" $tsctl up \
-        --authkey "$TAILSCALE_AUTH_KEY" --hostname "${TAILSCALE_NODE_NAME:-muse-join}" --accept-routes=false 2>&1 \
+        --authkey "$TS_AUTHKEY" --hostname "${TS_HOSTNAME:-muse-connect}" --accept-routes=false 2>&1 \
         | sed -E 's/(tskey-)[A-Za-z0-9_-]+/\1***/g'
     else
-      echo "logged out and no TAILSCALE_AUTH_KEY in $SSHDIR/.env"; return 1
+      echo "logged out and no TS_AUTHKEY in $SSHDIR/.env"; return 1
     fi
+  fi
+  # --ssh (opt-in): enable Tailscale SSH on this node after connect.
+  # Muse/ibox only — the repl lane never reaches this function, and its
+  # engine warns instead (see engine_tailnet_ssh in connect-tailnet.sh).
+  if [[ "${TS_SSH:-false}" == true ]]; then
+    "${runas[@]}" "${TSENV[@]}" $tsctl set --ssh 2>&1 | tail -2 || warn "tailscale set --ssh gagal — OpenSSH tetap jadi lane"
   fi
   "${runas[@]}" "${TSENV[@]}" $tsctl status 2>&1 | head -3 || true
   "${runas[@]}" "${TSENV[@]}" $tsctl ip -4 2>/dev/null || true
@@ -619,7 +625,7 @@ check_reverse() {
   local port; port="$(revport)"
   ssh -F "$REVDIR/ssh_config_ts" -o "ProxyCommand=$BINDIR/tailscale --socket=$TSDIR/tailscaled.sock nc %h %p" repl-test '
 SSH=$(command -v ssh 2>/dev/null || ls /nix/store/*-replit-runtime-path/bin/ssh 2>/dev/null | head -1)
-KEYF=$HOME/.ssh/join-tailnet/host_ed25519; [ -f "$KEYF" ] || KEYF=$HOME/.ssh/id_muse_vm
+KEYF=$HOME/.ssh/host_ed25519; [ -f "$KEYF" ] || KEYF=$HOME/.ssh/id_muse_vm
 probe() {
   local port=$1 name=$2 out
   out=$(timeout 20 "$SSH" -p "$port" -i "$KEYF" -o IdentitiesOnly=yes \
@@ -663,7 +669,7 @@ fi
 phase_sshd() {
 say "layout + users"
 chmod o+x "$HOME" "$WS"
-mkdir -p "$SSHDIR/join-tailnet" "$SSHDIR/bin" "$REVDIR" "$BINDIR" "$TSDIR/state" "$LOGDIR"
+mkdir -p "$SSHDIR/bin" "$REVDIR" "$BINDIR" "$TSDIR/state" "$LOGDIR" "$WS/.local" "$WS/.local/share"
 chown "$SSH_USER:$SSH_USER" "$LOGDIR" 2>/dev/null || true
 chmod o+x "$WS/.local" "$WS/.local/share" "$SSHDIR"
 # Same traverse walk as start_tailscale: the daemon's ancestors of
@@ -675,19 +681,17 @@ _anc="$TSDIR"; while [[ "$_anc" == "$HOME"/* ]]; do [ -d "$_anc" ] && chmod o+x 
 if [[ -d "$TSDIR" ]]; then chown "$SSH_USER:$SSH_USER" "$TSDIR" 2>/dev/null || true; chmod 700 "$TSDIR"; fi
 chmod o+x "$BINDIR"
 # sshd runs as the service user and must write its pid inside
-# join-tailnet (its log goes to $WS/logs, also service-user-owned),
+# $SSHDIR (its log goes to $WS/logs, also service-user-owned),
 # read its host key and authorized_keys, and land in a
 # home it owns. Pin the end state here AND in start_sshd():
 # without this, both test boxes needed manual permission surgery before
 # sshd would start. The store root is re-pinned too (the layout block's
 # o+x is the only earlier assertion): creation mode is whatever the
 # caller's umask made it, and the service user must traverse the root
-# to reach join-tailnet/ and rootfs/ below it.
+# to reach the sshd files and rootfs/ below it.
 chmod o+x "$SSHDIR"
-# join-tailnet itself is pinned 700, service-user-owned (see the note
-# in start_sshd) — NOT the old 777 idmapped workaround.
-chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet" 2>/dev/null || true
-chmod 700 "$SSHDIR/join-tailnet"
+# The sshd files are pinned 600, service-user-owned, flat in $SSHDIR (see
+# the note in start_sshd) — NOT the old 777 idmapped workaround.
 if [[ "$SSH_USER" != root ]]; then
   mkdir -p "$SVC_HOME"
   chown "$SSH_USER:$SSH_USER" "$SVC_HOME" 2>/dev/null || true; chmod 755 "$SVC_HOME"
@@ -696,55 +700,62 @@ fi
 getent passwd sshd >/dev/null 2>&1 || useradd -r -d /run/sshd -s /usr/sbin/nologin sshd
 mkdir -p /run/sshd && chmod 755 /run/sshd
 
-say "openssh (extracted .deb — no package install, nothing in /usr/bin)"
-if ! command -v sshd >/dev/null && [[ ! -x "$SSHDIR/rootfs/usr/sbin/sshd" ]]; then
-  DEB=/tmp/openssh-server.deb
-  curl -fsSL -o "$DEB" "http://archive.ubuntu.com/ubuntu/pool/main/o/openssh/openssh-server_9.6p1-3ubuntu13.20_amd64.deb"
-  mkdir -p "$SSHDIR/rootfs"
-  dpkg -x "$DEB" "$SSHDIR/rootfs"
-  rm -f "$DEB"
-fi
-[[ -x "$SSHDIR/rootfs/usr/sbin/sshd" ]] && ln -sf "$SSHDIR/rootfs/usr/sbin/sshd" "$SSHDIR/bin/sshd"
+# One SSH lane per VM (2026-12-03): --ssh selects the Tailscale SSH lane,
+# so the OpenSSH server is NOT rendered here — a node with both lanes open
+# is a misconfiguration. Without --ssh the lane is OpenSSH and the server
+# is set up as before. Layout, client key and shared env run on both lanes.
+if [[ "${TS_SSH:-false}" == true ]]; then
+  say "lane Tailscale SSH (--ssh): server OpenSSH dilewati — satu lane per VM"
+else
+  say "openssh (extracted .deb — no package install, nothing in /usr/bin)"
+  if ! command -v sshd >/dev/null && [[ ! -x "$SSHDIR/rootfs/usr/sbin/sshd" ]]; then
+    DEB=/tmp/openssh-server.deb
+    curl -fsSL -o "$DEB" "http://archive.ubuntu.com/ubuntu/pool/main/o/openssh/openssh-server_9.6p1-3ubuntu13.20_amd64.deb"
+    mkdir -p "$SSHDIR/rootfs"
+    dpkg -x "$DEB" "$SSHDIR/rootfs"
+    rm -f "$DEB"
+  fi
+  [[ -x "$SSHDIR/rootfs/usr/sbin/sshd" ]] && ln -sf "$SSHDIR/rootfs/usr/sbin/sshd" "$SSHDIR/bin/sshd"
 
-say "sshd stack"
-[[ -f "$SSHDIR/join-tailnet/ssh_host_ed25519_key" ]] || \
-  ssh-keygen -t ed25519 -f "$SSHDIR/join-tailnet/ssh_host_ed25519_key" -N '' >/dev/null
-if [[ "$SSH_USER" == root ]]; then
-  chown root:root "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || true
-  chmod 600 "$SSHDIR/join-tailnet/ssh_host_ed25519_key"
-else
-  # sshd 9.6 rejects a 0640 host key as too open (verified on
-  # muse-test, 2026-11-07): the key must be 0600, owned by the
-  # service user whose sshd reads it.
-  chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/ssh_host_ed25519_key" 2>/dev/null || true
-  chmod 600 "$SSHDIR/join-tailnet/ssh_host_ed25519_key"
-fi
-touch "$SSHDIR/join-tailnet/authorized_keys"; chmod 600 "$SSHDIR/join-tailnet/authorized_keys"
-# Default trust: the fleet hop (mirrors the replit skill's hermes-join-hop).
-# Every box stood up with this setup authorizes the muse-hop key —
-# the operator's main Muse VM — from birth, so onboarding never needs a
-# per-machine key exchange; the hop reaches every fleet box directly and
-# any-to-any goes through it (star, not mesh: one distributed pubkey).
-# The hop's private key never leaves the hop machine. Override by setting
-# RS_AUTHORIZED_KEYS (one pubkey per line) in the .env before running.
-HOP_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtOrYNU7XhUsf+6dygX5j9xdDlT7hId3NO7gwi8GhBq muse-hop"
-seed_key() { grep -q " $2 " "$SSHDIR/join-tailnet/authorized_keys" 2>/dev/null || echo "$1" >> "$SSHDIR/join-tailnet/authorized_keys"; }
-if [[ -n "${RS_AUTHORIZED_KEYS:-}" ]]; then
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && seed_key "$line" "$(echo "$line" | awk '{print $2}')"
-  done <<< "$RS_AUTHORIZED_KEYS"
-else
-  seed_key "$HOP_KEY" "$(echo "$HOP_KEY" | awk '{print $2}')"
-fi
-chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/authorized_keys" 2>/dev/null || true
-chmod 600 "$SSHDIR/join-tailnet/authorized_keys"
-cat > "$SSHDIR/join-tailnet/sshd_config" <<EOF
+  say "sshd stack"
+  [[ -f "$SSHDIR/ssh_host_ed25519_key" ]] || \
+    ssh-keygen -t ed25519 -f "$SSHDIR/ssh_host_ed25519_key" -N '' >/dev/null
+  if [[ "$SSH_USER" == root ]]; then
+    chown root:root "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || true
+    chmod 600 "$SSHDIR/ssh_host_ed25519_key"
+  else
+    # sshd 9.6 rejects a 0640 host key as too open (verified on
+    # muse-test, 2026-11-07): the key must be 0600, owned by the
+    # service user whose sshd reads it.
+    chown "$SSH_USER:$SSH_USER" "$SSHDIR/ssh_host_ed25519_key" 2>/dev/null || true
+    chmod 600 "$SSHDIR/ssh_host_ed25519_key"
+  fi
+  touch "$SSHDIR/authorized_keys"; chmod 600 "$SSHDIR/authorized_keys"
+  # Default trust: the fleet hop (mirrors the replit skill's hermes-join-hop).
+  # Every box stood up with this setup authorizes the muse-hop key —
+  # the operator's main Muse VM — from birth, so onboarding never needs a
+  # per-machine key exchange; the hop reaches every fleet box directly and
+  # any-to-any goes through it (star, not mesh: one distributed pubkey).
+  # The hop's private key never leaves the hop machine. Override by setting
+  # RS_AUTHORIZED_KEYS (one pubkey per line) in the .env before running.
+  HOP_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtOrYNU7XhUsf+6dygX5j9xdDlT7hId3NO7gwi8GhBq muse-hop"
+  seed_key() { grep -q " $2 " "$SSHDIR/authorized_keys" 2>/dev/null || echo "$1" >> "$SSHDIR/authorized_keys"; }
+  if [[ -n "${RS_AUTHORIZED_KEYS:-}" ]]; then
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && seed_key "$line" "$(echo "$line" | awk '{print $2}')"
+    done <<< "$RS_AUTHORIZED_KEYS"
+  else
+    seed_key "$HOP_KEY" "$(echo "$HOP_KEY" | awk '{print $2}')"
+  fi
+  chown "$SSH_USER:$SSH_USER" "$SSHDIR/authorized_keys" 2>/dev/null || true
+  chmod 600 "$SSHDIR/authorized_keys"
+  cat > "$SSHDIR/sshd_config" <<EOF
 Port 6800
 ListenAddress 0.0.0.0
 Protocol 2
-HostKey $SSHDIR/join-tailnet/ssh_host_ed25519_key
-PidFile $SSHDIR/join-tailnet/sshd.pid
-AuthorizedKeysFile $SSHDIR/join-tailnet/authorized_keys
+HostKey $SSHDIR/ssh_host_ed25519_key
+PidFile $SSHDIR/sshd.pid
+AuthorizedKeysFile $SSHDIR/authorized_keys
 PasswordAuthentication yes
 PubkeyAuthentication yes
 # StrictModes on (operator decision 2026-12-02): the live stack now
@@ -769,7 +780,8 @@ ClientAliveInterval 30
 ClientAliveCountMax 3
 Subsystem sftp $SSHDIR/rootfs/usr/lib/openssh/sftp-server
 EOF
-chown "$SSH_USER:$SSH_USER" "$SSHDIR/join-tailnet/sshd_config" 2>/dev/null || true; chmod 600 "$SSHDIR/join-tailnet/sshd_config" 2>/dev/null || true
+  chown "$SSH_USER:$SSH_USER" "$SSHDIR/sshd_config" 2>/dev/null || true; chmod 600 "$SSHDIR/sshd_config" 2>/dev/null || true
+fi
 [[ -f "$SSHDIR/id_ed25519" ]] || ssh-keygen -t ed25519 -f "$SSHDIR/id_ed25519" -N '' >/dev/null
 # ~/.ssh shim: only when the tree does NOT live at ~/.ssh (legacy or
 # RS_SSH_DIR placements) — tooling that resolves ~/.ssh via $HOME
@@ -848,8 +860,8 @@ if [[ -f "$HOME/.config/stack/env.sh" ]]; then
 fi
 if [[ ! -f "$SSHDIR/.env" ]]; then
   cat > "$SSHDIR/.env" <<EOF
-TAILSCALE_AUTH_KEY=
-TAILSCALE_NODE_NAME=muse-join
+TS_AUTHKEY=
+TS_HOSTNAME=muse-connect
 RS_SSH_USER=$SSH_USER
 # (the stack service user chosen at install time; setup's --user flag overrides it)
 RS_SSH_DIR=$SSHDIR
@@ -875,7 +887,7 @@ RS_TS_STATE_DIR=$TSDIR
 # "auto" = claim the first free port in 16801-16899 on the peer at first run and pin it here)
 EOF
   chmod 600 "$SSHDIR/.env"
-  echo "created $SSHDIR/.env — fill TAILSCALE_AUTH_KEY (600, never commit it), then re-run this script"
+  echo "created $SSHDIR/.env — fill TS_AUTHKEY (600, never commit it), then re-run this script"
 fi
 
 say "session environment (sshd-injected, not rc)"
@@ -947,14 +959,14 @@ EOF
 
 }
 phase_tailscale() {
-say "tailscale binaries (pinned $TAILSCALE_VERSION, checksum verified)"
+say "tailscale binaries (pinned $TS_VERSION, checksum verified)"
 if [[ ! -x "$BINDIR/tailscaled" ]]; then
   # Single source of truth: the tailscale lane installs the binaries
   # (to $XDG_BIN_HOME, which is $HOME/.local/bin on a fresh box).
   install_tailscale
   # Legacy box whose BINDIR is the old workspace dir: the lane's binaries
   # live elsewhere, so point the approved legacy path at them instead of
-  # leaving the join with no binary at $BINDIR.
+  # leaving the connect with no binary at $BINDIR.
   if [[ "$BINDIR" != "$XDG_BIN_HOME" ]]; then
     ln -sfn "$XDG_BIN_HOME/tailscale" "$BINDIR/tailscale"
     ln -sfn "$XDG_BIN_HOME/tailscaled" "$BINDIR/tailscaled"
@@ -966,11 +978,11 @@ chown "$SSH_USER:$SSH_USER" "$TSDIR" 2>/dev/null || true
 # of this script) — no launcher code is generated.
 
 }
-phase_join() {
+phase_connect() {
 say "start the stack"
 mkdir -p "$LOGDIR"
-# Re-assert the two live-state fixes on EVERY --join, BEFORE start_sshd.
-# --join skips phase_sshd whenever sshd_config + binary exist, so a fix
+# Re-assert the two live-state fixes on EVERY --connect, BEFORE start_sshd.
+# --connect skips phase_sshd whenever sshd_config + binary exist, so a fix
 # baked only there never runs on a redeploy restore (redeploy #160
 # proved it: runner re-locked, $HOME back to 0771, pubkey dead — even
 # though 597dddc was in the repo). StrictModes (yes) refuses pubkey
@@ -1000,12 +1012,19 @@ if [[ "$SSH_USER" != root ]]; then
   unset _pw
 fi
 # REVPORT lives in .env; derive it here. (phase_sshd used to set it as
-# a render side effect, but --join skips that phase whenever it can — on
+# a render side effect, but --connect skips that phase whenever it can — on
 # re-runs the hop-mode branch then died under set -u BEFORE the loop
 # launched. Deriving from .env directly removes that coupling.)
 REVPORT="$(revport)"
-start_sshd || true
-if grep -q "^TAILSCALE_AUTH_KEY=.\+" "$SSHDIR/.env"; then
+# One SSH lane per VM (2026-12-03): --ssh selects the Tailscale SSH lane,
+# so the OpenSSH daemon is NOT started here. Without --ssh the lane is
+# OpenSSH and sshd starts as before.
+if [[ "${TS_SSH:-false}" == true ]]; then
+  say "lane Tailscale SSH (--ssh): sshd OpenSSH tidak dijalankan"
+else
+  start_sshd || true
+fi
+if grep -q "^TS_AUTHKEY=.\+" "$SSHDIR/.env"; then
   start_tailscale || true
   if grep -qE "^RS_REVERSE_PEER=.+" "$SSHDIR/.env"; then
     (setsid bash "$SELF" --user "$SSH_USER" --loop >>"$LOGDIR/reverse-node.outer.log" 2>&1 &)
@@ -1014,14 +1033,14 @@ if grep -q "^TAILSCALE_AUTH_KEY=.\+" "$SSHDIR/.env"; then
     echo "leaf mode (RS_REVERSE_PEER unset): no reverse loop launched — only the fleet hop runs one. This box is reachable through the hop; it opens no tunnels and registers its key nowhere."
   fi
 else
-  echo "TAILSCALE_AUTH_KEY still empty in $SSHDIR/.env — sshd is up; fill the key and re-run to join (+ launch the reverse loop if this box is a hop)"
+  echo "TS_AUTHKEY still empty in $SSHDIR/.env — sshd is up; fill the key and re-run to connect (+ launch the reverse loop if this box is a hop)"
 fi
 
 say "handoff"
 echo "client pubkey (register it ONLY at the fleet hop, and only if this box must initiate ssh to the hop):"
 cat "$SSHDIR/id_ed25519.pub"
 echo "authorized_keys already trusts the muse-hop key (seeded above) — nothing else belongs there by default"
-echo "redeploy restore: bash $SETUP_ENTRY --machine muse --user $SSH_USER --join (starts sshd, the node, and the hop's loop — the skill script is the only code; there are no launcher scripts)"
+echo "redeploy restore: bash $SETUP_ENTRY --machine muse --user $SSH_USER --connect (starts sshd, the node, and the hop's loop — the skill script is the only code; there are no launcher scripts)"
 
 }
 
@@ -1029,8 +1048,8 @@ echo "redeploy restore: bash $SETUP_ENTRY --machine muse --user $SSH_USER --join
 #    setup's ui_menu.sh, scaled to this skill's three phases) ──────────
 _MENU_ITEMS=(
   "sshd|sshd stack — users, openssh, keys, configs"
-  "tailscale|tailscale — pinned binaries (node starts via join)"
-  "join|join — start the stack, join the tailnet, launch the hop's loop"
+  "tailscale|tailscale — pinned binaries (node starts via connect)"
+  "connect|connect — start the stack, connect to the tailnet, launch the hop's loop"
 )
 _MENU_CURSOR=0
 _MENU_TOGGLE=(0 0 0)
@@ -1039,7 +1058,7 @@ _menu_status() {
   local b n
   b="$(timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/6800; IFS= read -r -t 1 l <&3; echo "$l"' 2>/dev/null || true)"
   [[ -n "$b" ]] && echo "sshd: $b" || echo "sshd: DOWN"
-  [[ -x "$BINDIR/tailscaled" ]] && echo "tailscale binaries: installed ($TAILSCALE_VERSION)" || echo "tailscale binaries: not installed"
+  [[ -x "$BINDIR/tailscaled" ]] && echo "tailscale binaries: installed ($TS_VERSION)" || echo "tailscale binaries: not installed"
   n="$(svc_run "${CLEANENV[@]}" "$BINDIR/tailscale" --socket="$TSDIR/tailscaled.sock" status 2>/dev/null | head -1 || true)"
   [[ -n "$n" ]] && echo "node: $n" || echo "node: DOWN"
 }
@@ -1089,7 +1108,7 @@ interactive_menu() {
   set -e
   [[ "${_MENU_TOGGLE[0]}" -eq 1 ]] && { DO_SSHD=1; SELECTED=1; }
   [[ "${_MENU_TOGGLE[1]}" -eq 1 ]] && { DO_TAILSCALE=1; SELECTED=1; }
-  [[ "${_MENU_TOGGLE[2]}" -eq 1 ]] && { DO_JOIN=1; SELECTED=1; }
+  [[ "${_MENU_TOGGLE[2]}" -eq 1 ]] && { DO_CONNECT=1; SELECTED=1; }
 }
 
 
@@ -1100,7 +1119,7 @@ fi
 if [[ $SELECTED -eq 0 ]]; then
   # Bare run without a TTY (agent exec): the full setup, as before —
   # the menu must never deadlock a non-interactive shell.
-  DO_SSHD=1 DO_TAILSCALE=1 DO_JOIN=1
+  DO_SSHD=1 DO_TAILSCALE=1 DO_CONNECT=1
 fi
 # Runtime verbs are terminal: run them (in dependency order) and stop.
 run_verbs() {
@@ -1114,22 +1133,22 @@ if [[ $((DO_START_SSHD + DO_START_TS + DO_CHECK_REVERSE + DO_LOOP)) -gt 0 ]]; th
   run_verbs
   exit 0
 fi
-# Tool installs (--node/--rclone/...): run before the join phases so a
-# --tailscale --join run has binaries before phase_join starts the node.
+# Tool installs (--node/--rclone/...): run before the connect phases so a
+# --tailscale --connect run has binaries before phase_connect starts the node.
 if any_tool_requested; then
   muse_main || exit 1
 fi
-if [[ $DO_JOIN -eq 1 ]]; then
-  # --join implies the phases whose outputs it starts, when they are missing.
-  [[ -f "$SSHDIR/join-tailnet/sshd_config" && -x "$SSHDIR/rootfs/usr/sbin/sshd" ]] || DO_SSHD=1
+if [[ $DO_CONNECT -eq 1 ]]; then
+  # --connect implies the phases whose outputs it starts, when they are missing.
+  [[ -f "$SSHDIR/sshd_config" && -x "$SSHDIR/rootfs/usr/sbin/sshd" ]] || DO_SSHD=1
   [[ -x "$BINDIR/tailscaled" ]] || DO_TAILSCALE=1
 fi
 [[ $DO_SSHD -eq 1 ]] && phase_sshd
 [[ $DO_TAILSCALE -eq 1 ]] && phase_tailscale
-# Tor is independent of the join stack (no sshd/tailscale dependency) —
+# Tor is independent of the connect stack (no sshd/tailscale dependency) —
 # install_tor is the dual-profile lane function in scripts/setup/tor.sh.
 [[ $DO_TOR -eq 1 ]] && install_tor
-[[ $DO_JOIN -eq 1 ]] && phase_join
+[[ $DO_CONNECT -eq 1 ]] && phase_connect
 
 # Tool/phase runs end here: the dispatch above is a chain of guarded
 # calls whose last status would otherwise leak out as the script exit

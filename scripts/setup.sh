@@ -9,7 +9,7 @@
 # REPL_HOME set (a Replit workspace) → repl, otherwise muse.
 # Profiles: scripts/setup/profile-repl.sh, profile-muse.sh.
 # Shared modules: scripts/setup/core.sh (logging/verify),
-# scripts/setup/join.sh (the join engine).
+# scripts/setup/connect-tailnet.sh (the connect engine).
 set -euo pipefail
 if (( BASH_VERSINFO[0] < 4 )); then
   echo "setup: bash >= 4 required (this is bash $BASH_VERSION) — on macOS: brew install bash" >&2

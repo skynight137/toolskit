@@ -62,13 +62,13 @@ OLLAMA_MODELS="${OLLAMA_MODELS:-$OLLAMA_INSTALL_DIR/models}"
 # (the state file IS the node's identity, and the profile owns that
 # resolution, including the legacy-workspace adoption — so no adoption block
 # lives here).
-TAILSCALE_DATA_DIR="${TAILSCALE_DATA_DIR:-$HOME/.local/share/tailscale}"
-TAILSCALE_STATE_DIR="${TAILSCALE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tailscale}"
-TAILSCALE_SOCKET="${TAILSCALE_SOCKET:-$TAILSCALE_STATE_DIR/tailscaled.sock}"
-TAILSCALE_LOG="${TAILSCALE_LOG:-$HOME/workspace/logs/tailscaled.log}"
-# Node name asserted at join, empty = leave whatever the console says. Not a registry
+TS_DATA_DIR="${TS_DATA_DIR:-$HOME/.local/share/tailscale}"
+TS_STATE_DIR="${TS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tailscale}"
+TS_SOCKET="${TS_SOCKET:-$TS_STATE_DIR/tailscaled.sock}"
+TS_LOG="${TS_LOG:-$HOME/workspace/logs/tailscaled.log}"
+# Node name asserted at connect, empty = leave whatever the console says. Not a registry
 # var: which name a machine gets is the operator's choice, pinned per run (args/secret).
-TAILSCALE_NODE_NAME="${TAILSCALE_NODE_NAME:-}"
+TS_HOSTNAME="${TS_HOSTNAME:-}"
 
 # Tool dirs exported ONCE for child processes — the rest of the script
 # uses the values directly (no re-exporting inline in install functions).
@@ -172,7 +172,7 @@ seed_tool_wiring(){
   wire_tool aria2 -- "$XDG_BIN_HOME"
   wire_tool ffmpeg -- "$XDG_BIN_HOME"
   wire_tool cloudflared -- "$XDG_BIN_HOME"
-  wire_tool tailscale TAILSCALE_DATA_DIR TAILSCALE_STATE_DIR TAILSCALE_SOCKET TAILSCALE_LOG -- "$XDG_BIN_HOME"
+  wire_tool tailscale TS_DATA_DIR TS_STATE_DIR TS_SOCKET TS_LOG -- "$XDG_BIN_HOME"
   wire_tool sshx -- "$XDG_BIN_HOME"
 }
 
@@ -196,6 +196,7 @@ INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-false}"
 INSTALL_SSHX="${INSTALL_SSHX:-false}"
 INSTALL_LLM_WIKI="${INSTALL_LLM_WIKI:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
+TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (one lane per VM; muse/ibox only)
 DOCTOR="${DOCTOR:-false}"
 # Install failures accumulated by run_install_step (multi-tool runs).
 # One broken tool must not abort the rest of the run — see run_install_step.

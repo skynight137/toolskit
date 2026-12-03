@@ -5,7 +5,7 @@ Runs once (not a loop). Gathers the node's buffered beacon lines and the
 recent tails of the incident-relevant logs, and POSTs them as one wake
 report to the payload-store (:8099) with curl through the tailscaled SOCKS5
 proxy on localhost:1055 (the node cannot dial 100.x directly — userspace
-tailscale, no TUN; plain curl to the tailnet IP times out. The join starts
+tailscale, no TUN; plain curl to the tailnet IP times out. The connect starts
 tailscaled with --socks5-server=localhost:1055, so curl --socks5-hostname
 reaches the store).
 Best-effort: one attempt, exit 1 on failure, no retry, no buffering (the
@@ -35,7 +35,7 @@ if not NODE:
     try:
         with open(os.path.join(WS, ".replit")) as f:
             for line in f:
-                if line.startswith("TAILSCALE_NODE_NAME"):
+                if line.startswith("TS_HOSTNAME"):
                     NODE = line.split('"')[1]
                     break
     except OSError:

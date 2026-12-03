@@ -3,7 +3,7 @@
 # setup.sh owns these names in $XDG_BIN_HOME. An existing SYMLINK at a
 # target is reported before it is replaced (a symlink is the fingerprint
 # of a hand-rolled install); a plain file is replaced quietly.
-# tailscaled's user data (node key + login) lives in $TAILSCALE_DATA_DIR
+# tailscaled's user data (node key + login) lives in $TS_DATA_DIR
 # and is ADOPTED, never re-initialised, so the node stays logged in and
 # only the binary paths change. Nothing here is STARTED — tailscaled needs
 # a tailnet login first, so it gets a generated launcher instead
@@ -18,7 +18,7 @@ _bin_replace_note() {
   warn "replacing the existing symlink $p -> $(readlink "$p" 2>/dev/null) (left by an older manual install)"
 }
 
-# tailscale — official stable channel, pinned version (TAILSCALE_VERSION
+# tailscale — official stable channel, pinned version (TS_VERSION
 # in scripts/setup/versions.sh — one pin for both machines). The
 # tarball name embeds the version; each archive ships a
 # `<tarball>.sha256` next to it, which is verified.
@@ -38,7 +38,7 @@ tailscale_write_launcher() {
   local _socks_port=1055 _machine=repl _usage_note
   if [[ "${REPLIT_MODE:-false}" != true ]]; then
     _machine=muse
-    _usage_note="# Muse: no .replit workflow here — the join starts the node
+    _usage_note="# Muse: no .replit workflow here — the connect starts the node
 # via start_tailscale (profile-muse.sh). This launcher is the manual
 # start path; it exposes the tailnet proxy on 127.0.0.1:1055."
   else
@@ -62,10 +62,10 @@ $_usage_note
 #   published; Cloudflare Tunnel is this box's public path, so Funnel is opt-in.
 set -uo pipefail
 
-BASE="\${TAILSCALE_DATA_DIR:-$TAILSCALE_DATA_DIR}"
-STATE="\${TAILSCALE_STATE_DIR:-$TAILSCALE_STATE_DIR}"
-SOCK="\${TAILSCALE_SOCKET:-$TAILSCALE_SOCKET}"
-LOG="\${TAILSCALE_LOG:-$TAILSCALE_LOG}"
+BASE="\${TS_DATA_DIR:-$TS_DATA_DIR}"
+STATE="\${TS_STATE_DIR:-$TS_STATE_DIR}"
+SOCK="\${TS_SOCKET:-$TS_SOCKET}"
+LOG="\${TS_LOG:-$TS_LOG}"
 BIN="$XDG_BIN_HOME"
 TSD="\$BIN/tailscaled"
 TS="\$BIN/tailscale"
@@ -112,15 +112,15 @@ EOF
 }
 
 install_tailscale() {
-  step "tailscale (userspace tailnet client, pinned $TAILSCALE_VERSION)"
+  step "tailscale (userspace tailnet client, pinned $TS_VERSION)"
   need_cmd curl
   need_cmd tar
-  mkdir -p "$XDG_BIN_HOME" "$TAILSCALE_STATE_DIR"
+  mkdir -p "$XDG_BIN_HOME" "$TS_STATE_DIR"
 
   local ver asset url tmp tmpdir sums sha dir
-  ver="$TAILSCALE_VERSION"
+  ver="$TS_VERSION"
   asset="$(tailscale_asset_name "$ver")"
-  url="$TAILSCALE_PKGS_BASE/$asset"
+  url="$TS_PKGS_BASE/$asset"
   tmp="$XDG_DATA_HOME/_tailscale.tgz"
   tmpdir="$XDG_DATA_HOME/_tailscale-extract"
 
@@ -155,12 +155,12 @@ install_tailscale() {
   [[ -n "$dir" && -f "$dir/tailscale" && -f "$dir/tailscaled" ]] \
     || die "tailscale archive is missing tailscale/tailscaled"
 
-  # A hand-installed copy may sit in $TAILSCALE_DATA_DIR (which is also where the
+  # A hand-installed copy may sit in $TS_DATA_DIR (which is also where the
   # node state lives). Ours goes to $XDG_BIN_HOME and ADOPTS that state, so the
   # node stays logged in and nothing needs re-auth. The old copy is left where it
   # is — an operator's own scripts may call it — and reported instead.
-  if [[ -x "$TAILSCALE_DATA_DIR/tailscale" || -x "$TAILSCALE_DATA_DIR/tailscaled" ]]; then
-    warn "an older tailscale copy is present in $TAILSCALE_DATA_DIR — this install uses $XDG_BIN_HOME and the same state dir (no re-auth); retire the old copy when your scripts allow it"
+  if [[ -x "$TS_DATA_DIR/tailscale" || -x "$TS_DATA_DIR/tailscaled" ]]; then
+    warn "an older tailscale copy is present in $TS_DATA_DIR — this install uses $XDG_BIN_HOME and the same state dir (no re-auth); retire the old copy when your scripts allow it"
   fi
   _bin_replace_note "$XDG_BIN_HOME/tailscale"
   _bin_replace_note "$XDG_BIN_HOME/tailscaled"
@@ -172,16 +172,16 @@ install_tailscale() {
 
   # These are REAL binaries in $XDG_BIN_HOME, not symlinks into a payload dir:
   # two files, no indirection, and --clean tailscale removes exactly them plus
-  # the launcher while preserving the tailnet state under $TAILSCALE_DATA_DIR.
+  # the launcher while preserving the tailnet state under $TS_DATA_DIR.
   ok "tailscale installed: $XDG_BIN_HOME/tailscale ($("$XDG_BIN_HOME/tailscale" version 2>&1 | head -1))"
   ok "  start it with: $XDG_BIN_HOME/launch-tailscaled [funnel-port]"
-  ok "  (userspace networking + --statedir; state in $TAILSCALE_DATA_DIR — see references/exposing-ports.md)"
+  ok "  (userspace networking + --statedir; state in $TS_DATA_DIR — see references/exposing-ports.md)"
   record_tool_path_dirs "$XDG_BIN_HOME"
   # Paths AND the node name travel with the tool: every script reads them from the
   # environment instead of re-spelling the socket dir, and the rc block carries them
   # across shells so a run never has to be prefixed by hand.
-  record_tool_env_vars TAILSCALE_DATA_DIR TAILSCALE_STATE_DIR TAILSCALE_SOCKET TAILSCALE_LOG
-  wire_tool tailscale TAILSCALE_DATA_DIR TAILSCALE_STATE_DIR TAILSCALE_SOCKET TAILSCALE_LOG -- "$XDG_BIN_HOME"
+  record_tool_env_vars TS_DATA_DIR TS_STATE_DIR TS_SOCKET TS_LOG
+  wire_tool tailscale TS_DATA_DIR TS_STATE_DIR TS_SOCKET TS_LOG -- "$XDG_BIN_HOME"
   tailscale_write_launcher
 }
 

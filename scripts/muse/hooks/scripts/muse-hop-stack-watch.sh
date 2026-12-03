@@ -2,8 +2,8 @@
 set -euo pipefail
 source "$HATCH_HOOK_RUNTIME"
 
-# Watchdog for the muse-hop join stack: poll stack-health, stay silent while
-# healthy, wake an agent (which runs the --join restore) when any probe FAILs.
+# Watchdog for the muse-hop connect stack: poll stack-health, stay silent while
+# healthy, wake an agent (which runs the --connect restore) when any probe FAILs.
 # Wake at most once per cooldown while continuously down; the timestamp is
 # cleared as soon as a healthy poll is seen again.
 

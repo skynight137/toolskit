@@ -1,13 +1,13 @@
 # shellcheck shell=bash
-# join.sh — the shared join engine for BOTH setups (muse + replit).
+# connect-tailnet.sh — the shared connect engine for BOTH setups (muse + replit).
 # Sourced, never executed. Stage S3 of the shared-setup refactor:
-# the steps both join implementations share live here exactly once,
+# the steps both connect implementations share live here exactly once,
 # parameterized by the calling profile (tree dir, port, service user,
 # binary paths). Profile-specific wiring (workflow entries, reverse
 # loop, session-env content) stays in the profiles.
 #
 # S3a: sshd render + validate + start. S3b: tailscaled start +
-# identity + tailnet join. S3c: tree prepare + host key + key
+# identity + tailnet connect. S3c: tree prepare + host key + key
 # seeding. The repl profile adopts them here; the muse profile
 # adopts them when its profile is built (S4).
 
@@ -18,7 +18,7 @@ engine_banner() {
 }
 
 # engine_sshd_render <dir> <port> <user> — write <dir>/sshd_config.
-# The fleet's settled sshd shape: password + key on the join port
+# The fleet's settled sshd shape: password + key on the connect port
 # (operator decision — PasswordAuthentication yes, StrictModes yes),
 # sshd-injected session environment, no root, liveness probes on.
 engine_sshd_render() {
@@ -113,38 +113,57 @@ engine_tailscaled_start() {
   fi
 }
 
-# engine_tailnet_join <tailscale> <socket> — brings the node up and
+# engine_tailnet_connect <tailscale> <socket> — brings the node up and
 # reports its IPv4 in ENGINE_TS_IP. --hostname is asserted only where
-# it must be: the first join (auth key present), or when the operator
-# pins TAILSCALE_NODE_NAME. A later start that kept re-sending
+# it must be: the first connect (auth key present), or when the operator
+# pins TS_HOSTNAME. A later start that kept re-sending
 # $(hostname) would undo a console rename, so it stays quiet.
-engine_tailnet_join() {
+engine_tailnet_connect() {
   local tsc="$1" sock="$2"
   local hn=()
-  if [ -n "${TAILSCALE_AUTH_KEY:-}" ]; then
-    hn=(--hostname="${TAILSCALE_NODE_NAME:-$(hostname)}")
+  if [ -n "${TS_AUTHKEY:-}" ]; then
+    hn=(--hostname="${TS_HOSTNAME:-$(hostname)}")
     # The key itself never needs printing twice; mask it in the echoed command line.
-    "$tsc" --socket="$sock" up --authkey="$TAILSCALE_AUTH_KEY" "${hn[@]}" --accept-routes=false 2>&1 \
+    "$tsc" --socket="$sock" up --authkey="$TS_AUTHKEY" "${hn[@]}" --accept-routes=false 2>&1 \
       | sed -E 's/(tskey-)[A-Za-z0-9_-]+/\1***/g' | tail -2
   else
     # Normal boots already carry an identity, and `up` refuses to change one pref
     # without every non-default being restated; `set` takes them one at a time.
     # It still fails on a box that was never logged in, so keep `up` as the fallback.
-    [ -n "${TAILSCALE_NODE_NAME:-}" ] && hn=(--hostname="$TAILSCALE_NODE_NAME")
+    [ -n "${TS_HOSTNAME:-}" ] && hn=(--hostname="$TS_HOSTNAME")
     "$tsc" --socket="$sock" set --accept-routes=false "${hn[@]}" 2>&1 | tail -2 \
       || "$tsc" --socket="$sock" up --accept-routes=false 2>&1 | tail -2 \
-      || warn "login tailnet perlu auth key: TAILSCALE_AUTH_KEY=tskey-... setup.sh --tailscale --join"
+      || warn "login tailnet perlu auth key: TS_AUTHKEY=tskey-... setup.sh --tailscale --connect"
   fi
   ENGINE_TS_IP="$("$tsc" --socket="$sock" ip -4 2>/dev/null | head -1)"
   [ -n "$ENGINE_TS_IP" ] && ok "tailnet: $ENGINE_TS_IP" || warn "node belum punya alamat tailnet"
+  engine_tailnet_ssh "$tsc" "$sock"
 }
 
-# engine_join_tree <dir> — prepare the join tree: the dir itself
+# engine_tailnet_ssh <tailscale> <socket> — opt-in Tailscale SSH (--ssh).
+# Runs after a successful connect. No-op unless TS_SSH=true.
+# Replit: Tailscale SSH is PROVEN broken there (be-child exits 1
+# "operation not permitted" — userspace container, 2026-12-03), so warn
+# and leave OpenSSH as the lane; never fail the connect. Muse/ibox:
+# enable it with `tailscale set --ssh`.
+engine_tailnet_ssh() {
+  local tsc="$1" sock="$2"
+  [[ "${TS_SSH:-false}" == true ]] || return 0
+  if [[ "${REPLIT_MODE:-false}" == true || -n "${REPL_HOME:-}" ]]; then
+    warn "--ssh diminta tapi Tailscale SSH rusak di Replit (be-child EPERM, 2026-12-03) — OpenSSH tetap jadi lane, Tailscale SSH tidak diaktifkan"
+    return 0
+  fi
+  "$tsc" --socket="$sock" set --ssh 2>&1 | tail -2 \
+    && ok "Tailscale SSH aktif (tailscale set --ssh)" \
+    || warn "tailscale set --ssh gagal — OpenSSH tetap jadi lane"
+}
+
+# engine_connect_tree <dir> — prepare the connect tree: the dir itself
 # (700), sshd's privsep dirs (a non-root sshd exits immediately
 # without /run/sshd), the host key (generated once — a new host key
 # on every boot is an ssh warning cascade), and an empty
 # authorized_keys. Everything idempotent, everything 600.
-engine_join_tree() {
+engine_connect_tree() {
   local dir="$1" d
   mkdir -p "$dir" && chmod 700 "$dir"
   for d in /run/sshd /var/empty; do

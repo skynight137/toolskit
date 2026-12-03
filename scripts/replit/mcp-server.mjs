@@ -267,7 +267,7 @@ const FS_TOOL_NAMES = new Set(FS_TOOLS.map((t) => t.name));
 function nodeIdentity() {
   return {
     hostname: os.hostname(),
-    tailscaleIp: process.env.MCP_TAILSCALE_IP || null, // set by the start script when known
+    tailscaleIp: process.env.MCP_TS_IP || null, // set by the start script when known
     bind: `${HOST}:${PORT}`,
     pid: process.pid,
     version: VERSION,

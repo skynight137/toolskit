@@ -30,10 +30,10 @@ healthy. When any probe prints a `FAIL` line it wakes an agent (at most
 once per 15-minute cooldown while continuously down) whose job is to
 restore the stack.
 
-The stack it guards is the muse-hop join stack built by this repo:
+The stack it guards is the muse-hop connect stack built by this repo:
 
 ```sh
-bash scripts/setup.sh --machine muse --user runner --tailscale --join
+bash scripts/setup.sh --machine muse --user runner --tailscale --connect
 ```
 
 The restore itself runs that same `setup.sh` — it lives in this repo,

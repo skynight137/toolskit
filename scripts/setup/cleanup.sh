@@ -133,7 +133,7 @@ clean_paths_for() {
     aria2)         echo "$XDG_BIN_HOME/aria2c" ;;
     ffmpeg)        echo "$XDG_BIN_HOME/ffmpeg ffprobe ffplay" ;;
     cloudflared)   echo "$XDG_BIN_HOME/cloudflared" ;;
-    tailscale)     echo "$XDG_BIN_HOME/{tailscale,tailscaled,launch-tailscaled} + $RS_DIR + state tailnet + blok ssh config & [host]:$RS_PORT di known_hosts + baris repl-hop ($HOME/.ssh tetap ada)" ;;
+    tailscale)     echo "$XDG_BIN_HOME/{tailscale,tailscaled,launch-tailscaled} + file sshd di $RS_DIR (sshd_config, host key, sshd.pid/log) + state tailnet + blok ssh config & [host]:$RS_PORT di known_hosts + baris repl-hop ($HOME/.ssh tetap ada)" ;;
     sshx)          echo "$XDG_BIN_HOME/sshx" ;;
     llm-wiki)      echo "${LLM_WIKI_HOME:-${REPL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/llmwiki-app} (AppImage + bundle + token; WIKI DATA PRESERVED)" ;;
     *)             echo "$1" ;;
@@ -345,24 +345,34 @@ clean_cloudflared() {
   ok "cloudflared removed"
 }
 
-# tailscale — the binaries go, the node state does NOT: $TAILSCALE_DATA_DIR holds
+# tailscale — the binaries go, the node state does NOT: $TS_DATA_DIR holds
 # the node key and the login, so a re-install keeps this machine on the tailnet
 # (and its Funnel/serve config) without a re-auth. Copies an older manual install
-# left in $TAILSCALE_DATA_DIR are deliberately KEPT: that dir also holds the
+# left in $TS_DATA_DIR are deliberately KEPT: that dir also holds the
 # user's own start scripts, and those binaries belong to whoever wrote them.
 
 clean_tailscale() {
-  local home ours=() sock="${TAILSCALE_SOCKET:-}"
+  local home ours=() sock="${TS_SOCKET:-}"
   local legacy_dir="${REPL_HOME:-$WORKSPACE}/.ssh/join-sshd"
+  # Post-flatten legacy: the old connect-tailnet/ subdir. Two candidates —
+  # repl home (== $HOME/.ssh there, via symlink) and muse home.
+  local legacy_connect_dirs=("${REPL_HOME:-$WORKSPACE}/.ssh/connect-tailnet" "$HOME/.ssh/connect-tailnet")
+  local _lcd
   home="$(cd "$HOME" && pwd)"
-  [ -d "$RS_DIR" ] && ours+=("$RS_DIR")
-  # The legacy dir counts toward presence too: a box with only the
+  # Flat layout: RS_DIR IS ~/.ssh now — presence is the sshd config file,
+  # never the dir itself (the dir holds the client key, .env, ...).
+  [ -f "$RS_DIR/sshd_config" ] && ours+=("$RS_DIR/sshd_config")
+  # The legacy dirs count toward presence too: a box with only a
   # pre-rename dir left must not short-circuit to "nothing removed".
   [ -d "$legacy_dir" ] && ours+=("$legacy_dir")
+  for _lcd in "${legacy_connect_dirs[@]}"; do
+    [[ "$_lcd" == "$RS_DIR" ]] && continue
+    [ -d "$_lcd" ] && ours+=("$_lcd")
+  done
   [ -n "$sock" ] && ours+=("$sock")
   local bins=("$XDG_BIN_HOME/tailscale" "$XDG_BIN_HOME/tailscaled" "$XDG_BIN_HOME/launch-tailscaled")
   _present "${ours[@]}" "${bins[@]}" || { nothing_removed "tailscale"; return 0; }
-  step "Removing tailscale join (biner + sshd + node state + wiring ssh)"
+  step "Removing tailscale connect (biner + sshd + node state + wiring ssh)"
 
   # sshd first: pid file when sshd wrote one, else the listener is matched by the
   # config path only (a second daemon on another socket is a different story).
@@ -384,6 +394,20 @@ clean_tailscale() {
     sleep 1
   fi
 
+  # Post-flatten legacy (connect-tailnet era): same treatment — a box set
+  # up before the flatten still runs its sshd from the old subdir until
+  # the workflow restarts. Stop it too, or the flatten leaves a live
+  # daemon behind on the same port.
+  for _lcd in "${legacy_connect_dirs[@]}"; do
+    [[ "$_lcd" == "$RS_DIR" ]] && continue
+    [ -d "$_lcd" ] || continue
+    if [ -f "$_lcd/sshd.pid" ]; then
+      kill "$(cat "$_lcd/sshd.pid")" 2>/dev/null || true
+    fi
+    pkill -f -- "$_lcd/sshd_config" 2>/dev/null || true
+    sleep 1
+  done
+
   # tailscaled: matched through OUR socket, not by name, so a client on another
   # socket (test node, second tailnet) keeps running.
   if [ -n "$sock" ]; then
@@ -391,8 +415,10 @@ clean_tailscale() {
     sleep 1
   fi
 
-  # Hop key we appended to ~/.ssh/authorized_keys (tag: repl-hop).
-  [ -f "$home/.ssh/authorized_keys" ] &&     sed -i '/repl-hop/d' "$home/.ssh/authorized_keys"
+  # Hop key we appended to ~/.ssh/authorized_keys. The default was the
+  # repl-hop key (pre-2026-12-03) and is now the muse-hop key; remove
+  # both so cleanup works on nodes set up by either version.
+  [ -f "$home/.ssh/authorized_keys" ] &&     sed -i '/repl-hop/d; /muse-hop/d' "$home/.ssh/authorized_keys"
 
   # ~/.ssh/config: remove only blocks that are ours — a Host/Match block whose body
   # names our port and a tailnet hop. Any other block stays byte-identical.
@@ -422,28 +448,43 @@ clean_tailscale() {
     [ -f "$f" ] && sed -i "\#^\[[^]]*\]:$RS_PORT #d" "$f"
   done
 
-  rm -rf "$RS_DIR"
-  ok "join sshd dihapus ($RS_DIR)"
+  # Flat layout: RS_DIR IS ~/.ssh now — remove only the sshd's own files,
+  # never the dir itself (it holds the client key, .env, known_hosts...).
+  # authorized_keys stays: it is the shared ~/.ssh/authorized_keys now,
+  # and the seeded hop line was already removed by the sed above.
+  if [ -n "${RS_DIR:-}" ]; then
+    rm -f "$RS_DIR/sshd_config" "$RS_DIR/host_ed25519" "$RS_DIR/host_ed25519.pub" \
+          "$RS_DIR/ssh_host_ed25519_key" "$RS_DIR/ssh_host_ed25519_key.pub" \
+          "$RS_DIR/sshd.pid" "$RS_DIR/sshd.log"
+    ok "file sshd connect dihapus ($RS_DIR)"
+  fi
   if [[ "$legacy_dir" != "$RS_DIR" && -d "$legacy_dir" ]]; then
     rm -rf "$legacy_dir"
     ok "legacy join sshd dihapus ($legacy_dir)"
   fi
+  for _lcd in "${legacy_connect_dirs[@]}"; do
+    [[ "$_lcd" == "$RS_DIR" ]] && continue
+    if [ -d "$_lcd" ]; then
+      rm -rf "$_lcd"
+      ok "legacy connect-tailnet sshd dihapus ($_lcd)"
+    fi
+  done
   # Identity policy: KEEP the node key by default. Deleting it makes the next
-  # join register a NEW node while the old one lingers offline in the admin
+  # connect register a NEW node while the old one lingers offline in the admin
   # console (stacked machines). With the state kept, `tailscale up` reuses the
   # same node: offline here = offline there, back online = the same machine.
-  if [[ "${TAILSCALE_PURGE_IDENTITY:-false}" == true ]]; then
-    [ -n "$sock" ] && rm -rf "${TAILSCALE_STATE_DIR:-$(dirname "$sock")}"
-    rm -f "${TAILSCALE_DATA_DIR:-}/tailscaled.state.bak"
+  if [[ "${TS_PURGE_IDENTITY:-false}" == true ]]; then
+    [ -n "$sock" ] && rm -rf "${TS_STATE_DIR:-$(dirname "$sock")}"
+    rm -f "${TS_DATA_DIR:-}/tailscaled.state.bak"
     ok "state tailnet dihapus (host key + node identity) — purge diminta"
     warn "node masih terdaftar di console sampai kedaluwarsa — hapus manual di admin panel"
   else
-    ok "node identity DIPERTAHANKAN (${TAILSCALE_STATE_DIR:-$(dirname "${sock:-}")}) — rejoin memakai node yang sama"
-    warn "mau buang identity? ulangi dengan TAILSCALE_PURGE_IDENTITY=true (node lama akan nyangkut di console)"
+    ok "node identity DIPERTAHANKAN (${TS_STATE_DIR:-$(dirname "${sock:-}")}) — reconnect memakai node yang sama"
+    warn "mau buang identity? ulangi dengan TS_PURGE_IDENTITY=true (node lama akan nyangkut di console)"
   fi
   rm -f "${bins[@]}"
   ok "biner tailscale/launch-tailscaled dihapus"
-  warn "~/.ssh tetap ada dan tidak ikut terhapus; .replit --join dibiarkan (hapus manual)"
+  warn "~/.ssh tetap ada dan tidak ikut terhapus; .replit --connect dibiarkan (hapus manual)"
 }
 
 clean_sshx() {

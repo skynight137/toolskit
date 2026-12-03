@@ -90,24 +90,16 @@ __rs_workflow() {
       warn "entri workflow menunjuk '$wired' yang tak ada (skill dipindah?) — perbarui barisnya"
     else
       local changed=""
-      # Pin the node name on the args line (and keep it in step on a rename): the
-      # workflow is what reconnects the box, so the name has to travel with it. Only
-      # when the operator pinned one — an unpinned box lets the console win.
-      if [ -n "${TS_HOSTNAME:-}" ]; then
-        local pinned
-        pinned="$(grep -oE '^args = "TS_HOSTNAME=[^ ]+' "$rp" | head -1 | sed 's/.*=//')"
-        if [ "$pinned" != "$TS_HOSTNAME" ]; then
-          if [ -n "$pinned" ]; then
-            sed -i -E "s#^args = \"TS_HOSTNAME=$pinned #args = \"TS_HOSTNAME=$TS_HOSTNAME #" "$rp"
-            changed="$changed nama-node"
-          else
-            sed -i -E "s#^args = \"(bash [^\"]*setup\.sh[^\"]*--connect)#args = \"TS_HOSTNAME=$TS_HOSTNAME \1#" "$rp"
-            changed="$changed nama-node"
-          fi
-          grep -qE "^args = \"TS_HOSTNAME=$TS_HOSTNAME " "$rp" \
-            && ok "nama node dipin di args workflow: $TS_HOSTNAME" \
-            || warn "gagal mem-pin TS_HOSTNAME di $rp"
-        fi
+      # No pin on the args line: the name comes from [userenv.shared] TS_HOSTNAME
+      # alone (Replit exports it into the workflow env; connect passes it as
+      # --hostname to `tailscale up`). A pinned prefix is a second source of truth
+      # that drifts on rename/copy (repl-11 suffix chain) — strip any leftover
+      # pin from the old behaviour, once, then leave the line alone.
+      if grep -qE '^args = "TS_HOSTNAME=[^ ]+ ' "$rp"; then
+        sed -i -E 's#^args = "TS_HOSTNAME=[^ ]+ #args = "#' "$rp"
+        grep -qE '^args = "TS_HOSTNAME=' "$rp" \
+          && warn "gagal melepas pin TS_HOSTNAME di $rp" \
+          || { ok "pin TS_HOSTNAME dilepas dari args workflow (nama dari userenv.shared)"; changed="$changed lepas-pin"; }
       fi
       # --connect implies the start; only --workflow can still be missing (an entry wired before
       # that modifier existed). Verified afterwards — sed on a file we do not own gets

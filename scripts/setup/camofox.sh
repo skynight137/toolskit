@@ -253,13 +253,13 @@ camofox_write_env_snippet() {
     echo "export CAMOFOX_UPLOADS_DIR=\"$CAMOFOX_UPLOADS_DIR\""
     echo "export CAMOFOX_TRACES_DIR=\"$CAMOFOX_TRACES_DIR\""
     # Crash reporter redirect: the server's sendToRelay() POSTs to this
-    # URL. A Replit box cannot dial the tailnet directly, so the URL
-    # points at the loopback crash-shim (crash-shim-loop.sh keeps it
-    # alive), which forwards each report to the CC on muse-hop over
-    # `tailscale nc`. The shim stamps the node name itself, so this
-    # value is the same on every box. Never set
-    # CAMOFOX_CRASH_REPORT_ENABLED=false here: that kills the watchdog
-    # (stall/hang/leak detection) along with the relay.
+    # URL. It used to point at the loopback crash-shim (crash-shim-loop.sh
+    # kept it alive, forwarding each report to the CC on muse-hop over
+    # `tailscale nc`) — the shim was retired 2026-12-04 (unused; the CC
+    # payload-store is off), so the URL is now a dead end: reports are
+    # dropped at POST, but the local watchdog (stall/hang/leak detection)
+    # keeps running. Never set CAMOFOX_CRASH_REPORT_ENABLED=false here:
+    # that kills the watchdog along with the relay.
     echo "export CAMOFOX_CRASH_REPORT_URL=\"http://127.0.0.1:18099/crash-report\""
     echo 'if [[ "${CAMOFOX_BIND_HOST:-127.0.0.1}" = 127.0.0.1 && "${PORT:-9377}" = "9377" ]]; then unset CAMOFOX_ACCESS_KEY; fi'
   } > "$f"

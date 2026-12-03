@@ -26,12 +26,7 @@ scripts/
   replit/
     dotreplit.py      guarded .replit editor (schema + fleet-rule checks,
                       backup before every mutation)
-    beacon-loop.sh    node-stats beacon, every 300 s (BEACON_INTERVAL_S)
-    beacon-watchdog.sh  supervisor: restarts the beacon loop when dead
-                      or stale (check every 60 s)
-    tsbeacon.sh, wake-push.py, crash-shim-loop.sh, crash-shim.py,
     libpool.sh, resolve-libs.sh, generate-closure.sh,
-    probe-tailnet-peers.sh, join-lifecycle-test.sh,
     start-replit-chromium.sh
   muse/
   socks5-probe.py     SOCKS5 reachability probe
@@ -54,8 +49,8 @@ tests/
 
 1. **Dispatch.** `scripts/setup.sh` resolves `--machine` (or auto-detects), then `exec`s the matching profile. The repl profile sources every lane in `scripts/setup/` and `scripts/setup/cli.sh` runs `main` — on a TTY a bare run opens the interactive pick-menu; explicit targets skip the menu.
 2. **Lanes.** Each lane installs one thing and verifies itself: pinned versions, checksum-verified downloads (no `curl|bash` installers), `core.sh` logging/verify primitives shared by both profiles. `doctor.sh` is the read-only toolchain self-check.
-3. **Connect.** The connect lane (`scripts/setup/connect-tailnet.sh` engine + `connect-tailnet-repl.sh` / `profile-muse.sh`) installs one SSH lane (OpenSSH, or Tailscale SSH with `--ssh`) + the Tailscale stack, connects to the tailnet with the operator-supplied auth key, then starts the beacon loop and watchdog detached (deduped by pidfile, never fails the connect). The muse profile records the service user in `.env` as `RS_SSH_USER` and re-asserts the `/root/.ssh` pointer, logind, and root lingering on every start so units auto-start after a redeploy.
-4. **Beacon.** `scripts/replit/beacon-loop.sh` wakes `tsbeacon.sh` every `BEACON_INTERVAL_S` (default 300 s) to post node stats; on the first post after a (re)start it also runs `wake-push.py` once (buffered beacon + log tails to the payload store). `beacon-watchdog.sh` checks every 60 s and restarts the loop when it is dead or alive-but-stale. A workspace stop kills both; the next boot's connect starts them again.
+3. **Connect.** The connect lane (`scripts/setup/connect-tailnet.sh` engine + `connect-tailnet-repl.sh` / `profile-muse.sh`) installs one SSH lane (OpenSSH, or Tailscale SSH with `--ssh`) + the Tailscale stack, connects to the tailnet with the operator-supplied auth key, then starts the cece client detached (deduped by pidfile, never fails the connect) if it is planted at `$HOME/workspace/cece-client.sh`. The muse profile records the service user in `.env` as `RS_SSH_USER` and re-asserts the `/root/.ssh` pointer, logind, and root lingering on every start so units auto-start after a redeploy.
+4. **Cece.** The cece client (`cece-client.sh`, cece repo — not toolskit) polls the Cece Worker every 60 s carrying a self-report (node, uptime, tour alive, camofox ok, disk, last verdict), executes received commands and POSTs results. It replaces the retired beacon (tsbeacon/beacon-loop/watchdog), exec-runner, crash-shim and mcp-watchdog (2026-12-04). A workspace stop kills it; the next boot's connect starts it again if planted. The MCP server (`mcp-server.mjs`, port 16810) runs via a Replit workflow instead of a watchdog — the direct no-polling command channel.
 5. **`.replit` edits.** Never edit `.replit` with sed — the platform rejects a malformed file and drops the workspace into recovery mode. `scripts/replit/dotreplit.py` parses first, edits only the target section's span, re-parses, re-validates, and restores the backup (`FILE.bak-dtr-<epoch>`) if the dotted key set changed outside the intended op. Fleet rule: nothing may come after `[userenv.shared]`.
 6. **Tour.** `scripts/tour.sh` is a launcher only (env assembly: nix `LD_LIBRARY_PATH` for the tour venv's greenlet, Python resolution); all logic lives in `scripts/tour.py`. A leader workflow runs it round-robin over its members with per-stop verdicts; 3 consecutive failed stops trigger the breaker.
 7. **Tests.** CI runs payload syntax + compile checks, an XDG-absent smoke test, tomlkit provisioning, and the per-tool install matrix on every change.

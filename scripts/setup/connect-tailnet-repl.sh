@@ -220,60 +220,18 @@ RCEOF
   engine_tailscaled_start "$td" "$tsc" "$state" "$sock" "$TS_LOG" "$TS_DATA_DIR" || return 1
   engine_tailnet_connect "$tsc" "$sock"
 
-  # Node stats beacon (design: heavenly-host designs/beacon-cc.md): a
-  # detached loop pushing a small self-report to the CC on muse-hop
-  # every 300s. Best-effort only — the loop dedups itself by pidfile,
-  # and a beacon problem must never fail the connect.
-  local beacon_loop="$RS_SKILL_ROOT/../replit/beacon-loop.sh"
-  if [ -f "$beacon_loop" ]; then
-    ( setsid nohup bash "$beacon_loop" >/dev/null 2>&1 </dev/null & ) || true
-    ok "beacon: loop stats node dimulai (atau sudah jalan)"
-  fi
-
-  # Beacon watchdog (supervisor for the beacon loop): the loop dies
-  # silently on a hard kill (stale pidfile, no error line) and can stall
-  # inside a hung post while staying alive — the watchdog restarts it
-  # when it is dead or when it stops posting. Same best-effort contract
-  # as the beacon: dedup by pidfile, never fails the connect.
-  local beacon_watchdog="$RS_SKILL_ROOT/../replit/beacon-watchdog.sh"
-  if [ -f "$beacon_watchdog" ]; then
-    ( setsid nohup bash "$beacon_watchdog" >/dev/null 2>&1 </dev/null & ) || true
-    ok "beacon: watchdog loop dimulai (atau sudah jalan)"
-  fi
-
-  # Exec runner (fetch-at-destination exec): a poll loop that watches
-  # the payload-store queue manifest for this node, fetches new
-  # payloads (sha-verified), executes them, and POSTs the result back.
-  # Execution never transits agent tools. Same best-effort contract
-  # as the beacon: dedup by pidfile, never fails the connect.
-  local exec_runner="$RS_SKILL_ROOT/../replit/exec-runner.sh"
-  if [ -f "$exec_runner" ]; then
-    ( setsid nohup bash "$exec_runner" >/dev/null 2>&1 </dev/null & ) || true
-    ok "exec: runner loop dimulai (atau sudah jalan)"
-  fi
-
-  # MCP server (remote execution over the tailnet): a supervisor loop
-  # keeping the per-node MCP server alive. The server has no keeper of
-  # its own — a workspace sleep or kill leaves it down until someone
-  # restarts it by hand — so the watchdog restarts it when its process
-  # is dead or its /health stops answering. Same best-effort contract
-  # as the beacon: dedup by pidfile, never fails the connect.
-  local mcp_watchdog="$RS_SKILL_ROOT/../replit/mcp-watchdog.sh"
-  if [ -f "$mcp_watchdog" ]; then
-    ( setsid nohup bash "$mcp_watchdog" >/dev/null 2>&1 </dev/null & ) || true
-    ok "mcp: watchdog loop dimulai (atau sudah jalan)"
-  fi
-
-  # Camofox crash-report shim (design: heavenly-host
-  # docs/camofox-collector-investigation.md): a supervisor loop keeping
-  # the loopback receiver alive. The camofox server POSTs its
-  # crash/hang/stuck-loop reports to the shim, which forwards them to
-  # the CC on muse-hop over `tailscale nc`. Same best-effort contract
-  # as the beacon: dedup by pidfile, never fails the connect.
-  local shim_loop="$RS_SKILL_ROOT/../replit/crash-shim-loop.sh"
-  if [ -f "$shim_loop" ]; then
-    ( setsid nohup bash "$shim_loop" >/dev/null 2>&1 </dev/null & ) || true
-    ok "crash-shim: supervisor loop dimulai (atau sudah jalan)"
+  # Cece client (fleet command + telemetry): polls the Cece Worker
+  # every 60s carrying a self-report, executes received commands and
+  # POSTs results. Replaces the retired beacon (tsbeacon/beacon-loop),
+  # exec-runner, crash-shim and mcp-watchdog (2026-12-04). The client
+  # is planted at $HOME/workspace/cece-client.sh (cece repo, not
+  # toolskit) — if it is not there yet the connect skips it silently.
+  # Best-effort only — the client dedups itself by pidfile, and a
+  # cece problem must never fail the connect.
+  local cece_client="$HOME/workspace/cece-client.sh"
+  if [ -f "$cece_client" ]; then
+    ( setsid nohup bash "$cece_client" >/dev/null 2>&1 </dev/null & ) || true
+    ok "cece: client dimulai (atau sudah jalan)"
   fi
 
 

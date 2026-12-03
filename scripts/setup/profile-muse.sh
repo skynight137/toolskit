@@ -623,7 +623,7 @@ check_reverse() {
   # Probe the reverse forward FROM the peer: OK / ZOMBIE / DOWN, plus
   # the peer's live 16800-16899 listener map.
   local port; port="$(revport)"
-  ssh -F "$REVDIR/ssh_config_ts" -o "ProxyCommand=$BINDIR/tailscale --socket=$TSDIR/tailscaled.sock nc %h %p" repl-test '
+  ssh -F "$REVDIR/ssh_config_ts" -o "ProxyCommand=$BINDIR/tailscale --socket=$TSDIR/tailscaled.sock nc %h %p" repl-hop '
 SSH=$(command -v ssh 2>/dev/null || ls /nix/store/*-replit-runtime-path/bin/ssh 2>/dev/null | head -1)
 KEYF=$HOME/.ssh/host_ed25519; [ -f "$KEYF" ] || KEYF=$HOME/.ssh/id_muse_vm
 probe() {
@@ -935,7 +935,7 @@ say "ssh client configs (peer $(revpeer))"
 # closed and 3130 is dead. These configs now attempt direct SSH.
 rm -f "$REVDIR/ts_proxy_connect.py"   # stale generated copy (pre-refactor installs)
 cat > "$REVDIR/ssh_config_ts" <<EOF
-Host repl-test
+Host repl-hop
   HostName $(revpeer)
   Port 6800
   User runner
@@ -945,7 +945,7 @@ Host repl-test
   UserKnownHostsFile /dev/null
 EOF
 cat > "$SSHDIR/config" <<EOF
-Host repl-test
+Host repl-hop
   HostName $(revpeer)
   Port 6800
   User runner

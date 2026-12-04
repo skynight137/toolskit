@@ -9,7 +9,7 @@ set -euo pipefail
 source "$HATCH_HOOK_RUNTIME"
 
 KEEPER_TIMER=/etc/systemd/system/podman-keeper.timer
-INSTALLER="bash /home/hatch/xib247/toolskit/scripts/setup.sh --machine muse --podman"
+INSTALLER="bash $HOME/xib247/toolskit/scripts/setup.sh --machine muse --podman"
 
 keeper_missing=0
 podman_missing=0
@@ -21,7 +21,7 @@ fi
 # Static-only design (2026-12-01): podman is NOT on PATH. Check the static
 # binary directly instead of `command -v podman` (which is permanently
 # false and would make this hook fire forever even when healthy).
-STATIC_PODMAN=/home/hatch/podman-static/podman-linux-amd64/usr/local/bin/podman
+STATIC_PODMAN=$HOME/podman-static/podman-linux-amd64/usr/local/bin/podman
 if [ ! -x "$STATIC_PODMAN" ]; then
     podman_missing=1
 fi

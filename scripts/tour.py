@@ -11,7 +11,8 @@ default cookie-jar location, the default log dir — while every
 explicit env var still wins over a machine default.
 
 ONE tour program, engine chosen by flag: `--browser lightpanda|camofox`
-(env TOUR_BROWSER fallback, default lightpanda). It supersedes lp-tour.py
+(env TOUR_BROWSER fallback, no default — the engine must be named).
+It supersedes lp-tour.py
 (the Lightpanda-only tour) — the Lightpanda engine below is that proven
 program ported unchanged in mechanics; the camofox engine drives the
 camofox server API through its own built-in client (below) and reaches
@@ -212,8 +213,11 @@ TOOLSKIT_HEAD = _toolskit_head()
 # Resolved BEFORE the rest of config: the .env fallback file lives in
 # the chosen engine's home, so the engine must be known first. CLI
 # --browser wins, then TOUR_BROWSER from the SYSTEM env (the .env file
-# cannot move its own home, so it is not consulted for this one var),
-# then DEFAULT_BROWSER. The name is only a KEY: the ENGINES registry
+# cannot move its own home, so it is not consulted for this one var).
+# There is NO default engine (2026-12-04): a silent default hid
+# misconfiguration — the fleet runs camofox everywhere, so a bare
+# invocation silently using lightpanda was a footgun. Name the engine
+# or the run fails loudly. The name is only a KEY: the ENGINES registry
 # (below, after machine selection — env discovery needs the machine's
 # homes) maps it to the adapter that actually runs.
 
@@ -227,10 +231,11 @@ def _cli_browser(argv):
     return None
 
 
-DEFAULT_BROWSER = "lightpanda"
 BROWSER = (_cli_browser(sys.argv[1:])
-           or os.environ.get("TOUR_BROWSER")
-           or DEFAULT_BROWSER).strip().lower()
+           or os.environ.get("TOUR_BROWSER") or "").strip().lower()
+if not BROWSER:
+    print("tour: no browser engine — pass --browser lightpanda|camofox|moli|patchright|cloakbrowser or set TOUR_BROWSER", file=sys.stderr)
+    raise SystemExit(2)
 _COLOUR_FLAG = "--colour" in sys.argv or "--color" in sys.argv
 
 
@@ -812,13 +817,14 @@ ENGINES = {
     "cloakbrowser": _CloakEngine(),
     "moli": _MoliEngine(),
 }
-# The resolved adapter for this run (None when --browser names no
-# registered engine — check()/main() reject that before anything
-# runs). _CFG_ENGINE is the config-time view: for an unknown name it
-# falls back to the default engine, exactly as the old else-branches
-# resolved an unknown name's env file and jar default.
+# The resolved adapter for this run. There is no default engine
+# (2026-12-04): an unknown --browser name fails loudly here, before
+# anything runs, instead of silently falling back.
 ENGINE = ENGINES.get(BROWSER)
-_CFG_ENGINE = ENGINE if ENGINE is not None else ENGINES[DEFAULT_BROWSER]
+if ENGINE is None:
+    print(f"tour: unknown browser engine {BROWSER!r} — pass --browser lightpanda|camofox|moli|patchright|cloakbrowser or set TOUR_BROWSER", file=sys.stderr)
+    raise SystemExit(2)
+_CFG_ENGINE = ENGINE
 
 ENV_FILE = _CFG_ENGINE.env_file()
 
@@ -902,6 +908,15 @@ DWELL = cfg_int("TOUR_DWELL_S", 30)
 GAP = cfg_int("TOUR_GAP_S", 0)
 BREAKER = cfg_int("TOUR_MAX_EARLY_FAILURES", 3)
 POLL = cfg_int_chain(["TOUR_POLL_S", "LP_POLL_S"], 150)
+# CF grace (2026-12-04, repl-1 round 47 = 996s): a stop whose page title
+# stays on the Cloudflare challenge ("Just a moment") this long is
+# failed fast as CF-STALL instead of burning the whole POLL budget.
+# The tour is sequential, so one stuck CF stop delays every other stop
+# in the branch; capping it protects their visit cadence, and the CF
+# node is retried next round. Tradeoff: challenges that would have
+# cleared late in the poll (observed tts 131-148s on repl-1) get cut —
+# 0 disables the fail-fast and restores full-POLL behaviour.
+CF_GRACE_S = cfg_int("TOUR_CF_GRACE_S", 90)
 # Breaker consequence (redesign 2026-11-12): one server restart per
 # round at most; a second trip backs off for this long instead.
 BREAKER_BACKOFF_S = cfg_int("TOUR_BREAKER_BACKOFF_S", 60)
@@ -1310,6 +1325,7 @@ async def run_stop_lightpanda(idx, url):
             markers = shell_markers(name)
             deadline = time.time() + POLL
             last_title = None
+            cf_since = None
             while time.time() < deadline:
                 try:
                     title = await asyncio.wait_for(page.title(), 10)
@@ -1318,6 +1334,17 @@ async def run_stop_lightpanda(idx, url):
                 if title != last_title:
                     log(f"stop {name}: title -> {title!r}", "SKIP")
                     last_title = title
+                if isinstance(title, str) and "Just a moment" in title:
+                    if cf_since is None:
+                        cf_since = time.time()
+                    elif CF_GRACE_S and time.time() - cf_since >= CF_GRACE_S:
+                        verdict = "CF-STALL"
+                        log(f"stop {name}: CF challenge stuck "
+                            f"{CF_GRACE_S}s — failing fast, verdict=CF-STALL",
+                            "WARN")
+                        break
+                else:
+                    cf_since = None
                 rss_peak = max(rss_peak, rss_mb(srv.pid))
                 text = await body_text(page)
                 if is_wall(text):
@@ -1625,6 +1652,7 @@ async def run_stop_pw(idx, url, sess):
         markers = shell_markers(name)
         deadline = time.time() + POLL
         last_title = None
+        cf_since = None
         while time.time() < deadline:
             try:
                 title = await asyncio.wait_for(page.title(), 10)
@@ -1633,6 +1661,17 @@ async def run_stop_pw(idx, url, sess):
             if title != last_title:
                 log(f"stop {name}: title -> {title!r}", "SKIP")
                 last_title = title
+            if isinstance(title, str) and "Just a moment" in title:
+                if cf_since is None:
+                    cf_since = time.time()
+                elif CF_GRACE_S and time.time() - cf_since >= CF_GRACE_S:
+                    verdict = "CF-STALL"
+                    log(f"stop {name}: CF challenge stuck "
+                        f"{CF_GRACE_S}s — failing fast, verdict=CF-STALL",
+                        "WARN")
+                    break
+            else:
+                cf_since = None
             rss_peak = max(rss_peak, pw_rss(sess.fragment))
             text = await body_text(page)
             if is_wall(text):
@@ -1966,11 +2005,23 @@ def run_stop_camofox(idx, url):
         markers = shell_markers(name)
         deadline = time.time() + POLL
         last_title = None
+        cf_since = None
         while time.time() < deadline:
             title = cf_eval(key, tab, _TITLE_JS)
             if isinstance(title, str) and title != last_title:
                 log(f"stop {name}: title -> {title!r}", "SKIP")
                 last_title = title
+            if isinstance(title, str) and "Just a moment" in title:
+                if cf_since is None:
+                    cf_since = time.time()
+                elif CF_GRACE_S and time.time() - cf_since >= CF_GRACE_S:
+                    verdict = "CF-STALL"
+                    log(f"stop {name}: CF challenge stuck "
+                        f"{CF_GRACE_S}s — failing fast, verdict=CF-STALL",
+                        "WARN")
+                    break
+            else:
+                cf_since = None
             if isinstance(title, str) and "404" in title:
                 # A 404 page carries the 'Personal workspace' marker
                 # too (fleet finding 2026-11-11, proven live 2026-11-12

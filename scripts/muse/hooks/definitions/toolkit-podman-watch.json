@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "toolkit-podman-watch",
+  "enabled": true,
+  "script_path": "~/hooks/scripts/toolkit-podman-watch.sh",
+  "prompt": "Podman keeper is missing or Podman is not installed. Run the Podman installer from the toolskit: bash ~/xib247/toolskit/scripts/setup.sh --machine muse --podman — it installs static Podman, writes containers.conf, installs the keeper to $XDG_BIN_HOME/podman-keeper (persistent) and registers the systemd timer. Then verify the timer is active (systemctl is-active podman-keeper.timer) and the static Podman binary works (/home/hatch/podman-static/podman-linux-amd64/usr/local/bin/podman --version). Static-only design (2026-12-01): podman is NOT on PATH and apt podman is intentionally not reinstalled, so do NOT verify with `command -v podman`. If Podman is still missing after the installer runs, report it with the keeper log tail (~/workspace/logs/podman-keeper.log). Do not install anything else.\n\nTag every report/message to the user with `[HK] - toolkit-podman-watch` at the start, so the operator knows it came from this hook (not from heartbeat or another source).",
+  "poll_interval_secs": 60,
+  "script_timeout_secs": 600,
+  "delivery": {
+    "surface": "main"
+  },
+  "presentation_locale": "en-US",
+  "created_at_ms": 1796127458033,
+  "updated_at_ms": 1796142548661
+}

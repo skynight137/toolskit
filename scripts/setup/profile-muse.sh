@@ -144,6 +144,7 @@ while [[ $# -gt 0 ]]; do
     -ts|--tailscale) INSTALL_TAILSCALE=true; SELECTED=1; shift ;;
     -sx|--sshx) INSTALL_SSHX=true; SELECTED=1; shift ;;
     -lw|--llm-wiki) INSTALL_LLM_WIKI=true; SELECTED=1; shift ;;
+    -pd|--podman) INSTALL_PODMAN=true; SELECTED=1; shift ;;
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
@@ -192,6 +193,7 @@ source "$_SETUP_DIR/cloudflared.sh"
 source "$_SETUP_DIR/tailscale.sh"
 source "$_SETUP_DIR/sshx.sh"
 source "$_SETUP_DIR/llm-wiki.sh"
+source "$_SETUP_DIR/podman.sh"
 # llm-wiki.sh reads SETUP_LIB_DIR for its bundle (same value as repl's).
 SETUP_LIB_DIR="$_SETUP_DIR"
 # Tor browser lane (dual-profile module — core.sh helpers only, so it loads
@@ -256,22 +258,17 @@ unset _ts_bin_dir_env
 # state home — NOT the workspace: a fresh install lands in
 # ${XDG_STATE_HOME:-~/.local/state}/tailscale (the platform's
 # guest.env already sets XDG_STATE_HOME=~/.local/state, persistent).
-# Install-location stickiness, same shape as BINDIR/SSHDIR above:
-# the state file IS the node's identity, so a box whose node state
-# already lives at the legacy workspace path
-# (~/workspace/.local/share/tailscale — where pre-XDG installs
-# pinned it) KEEPS it — silently moving state would re-register
-# the node as a new machine. RS_TS_STATE_DIR (process env, or the
-# stack .env) overrides both — it is also the deliberate-migration
-# path: stop the daemon, move the state dir, set it, restart.
-LEGACY_TSDIR="$WS/.local/share/tailscale"
+# Single canonical location (bare, no /state/ subdir) on every node —
+# the legacy workspace path (~/workspace/.local/share/tailscale) is
+# retired; a box still holding state there must be migrated by hand
+# (stop daemon, move the state dir, restart). RS_TS_STATE_DIR
+# (process env, or the stack .env) overrides the default — it is also
+# the deliberate-migration path.
 _ts_state_dir_env="$(grep -E '^RS_TS_STATE_DIR=' "$SSHDIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
 if [[ -n "${RS_TS_STATE_DIR:-}" ]]; then
   TSDIR="$RS_TS_STATE_DIR"
 elif [[ -n "$_ts_state_dir_env" ]]; then
   TSDIR="$_ts_state_dir_env"
-elif [[ -f "$LEGACY_TSDIR/state/tailscaled.state" ]]; then
-  TSDIR="$LEGACY_TSDIR"
 else
   TSDIR="${XDG_STATE_HOME:-$HOME/.local/state}/tailscale"
 fi
@@ -512,13 +509,13 @@ start_tailscale() {
   if [[ "$SSH_USER" != root ]]; then
     id "$SSH_USER" >/dev/null 2>&1 || useradd -d "$SVC_HOME" -s /bin/bash "$SSH_USER"
   fi
-  mkdir -p "$TSDIR/state" "$LOGDIR"
+  mkdir -p "$TSDIR" "$LOGDIR"
   # The state tree holds the node identity: pin it shut like the sshd
   # files in $SSHDIR — service-user-owned, 600. tailscaled runs as the
   # service user (owner keeps full access); the ancestor walk above
   # only adds traverse (o+x) and runs BEFORE this pin, so 700 stands.
-  chown "$SSH_USER:$SSH_USER" "$TSDIR" "$TSDIR/state" 2>/dev/null || true
-  chmod 700 "$TSDIR" "$TSDIR/state"
+  chown "$SSH_USER:$SSH_USER" "$TSDIR" 2>/dev/null || true
+  chmod 700 "$TSDIR"
   if [[ -f "$SSHDIR/.env" ]]; then set -a; source "$SSHDIR/.env"; set +a; fi
   # dig's anycast answers rotate, and most endpoints are unreachable
   # through this gateway at any given time (observed: one of four
@@ -547,7 +544,7 @@ start_tailscale() {
       ${daemon_runas}env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy -u NO_PROXY -u no_proxy \
         setsid $BINDIR/tailscaled --tun=userspace-networking \
           --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 \
-          --state=$TSDIR/state/tailscaled.state --statedir=$TSDIR/state --socket=$sock \
+          --state=$TSDIR/tailscaled.state --statedir=$TSDIR --socket=$sock \
           </dev/null >>$LOGDIR/tailscaled.log 2>&1 &
     "
     for _ in $(seq 1 12); do [[ -S "$sock" ]] && break; sleep 1; done
@@ -669,7 +666,7 @@ fi
 phase_sshd() {
 say "layout + users"
 chmod o+x "$HOME" "$WS"
-mkdir -p "$SSHDIR/bin" "$REVDIR" "$BINDIR" "$TSDIR/state" "$LOGDIR" "$WS/.local" "$WS/.local/share"
+mkdir -p "$SSHDIR/bin" "$REVDIR" "$BINDIR" "$TSDIR" "$LOGDIR" "$WS/.local" "$WS/.local/share"
 chown "$SSH_USER:$SSH_USER" "$LOGDIR" 2>/dev/null || true
 chmod o+x "$WS/.local" "$WS/.local/share" "$SSHDIR"
 # Same traverse walk as start_tailscale: the daemon's ancestors of

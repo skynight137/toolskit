@@ -259,10 +259,10 @@ jobs:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
         run: python3 -m py_compile scripts/*.py scripts/replit/*.py
 
-      - name: Beacon backlog regression (ubuntu)
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: bash tests/tsbeacon-backlog.sh
+      # Beacon backlog regression lived here until 7e95f3c retired beacon
+      # (tests/tsbeacon-backlog.sh deleted; reporting moved into the
+      # Cece client self-report). No replacement regression test exists
+      # yet — add one for cece-client.sh self-report when it lands.
 
       # Skill discovery + cited-path audit lived here in the skills repo;
       # they audit SKILL.md content, which does not live in this repo

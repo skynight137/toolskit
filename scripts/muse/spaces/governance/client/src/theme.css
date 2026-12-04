@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #eceae4;
+  --surface: #f7f5ef;
+  --surface2: #e3e0d6;
+  --text: #1d1d20;
+  --dim: #5d5d63;
+  --border: #c9c5b8;
+  --accent: #a86e00;
+  --accent-ink: #7a5200;
+  --go: #177a3d;
+  --stop: #c22e28;
+  --info: #1f5fa6;
+  --radius: 6px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101014;
+    --surface: #17171c;
+    --surface2: #1e1e25;
+    --text: #e8e6df;
+    --dim: #9b978a;
+    --border: #26262e;
+    --accent: #f5b83d;
+    --accent-ink: #f5b83d;
+    --go: #3ecf6e;
+    --stop: #f0524a;
+    --info: #6ea8d8;
+  }
+}
+
+.font-data {
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+  input[type="checkbox"] {
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--accent);
+  }
+}

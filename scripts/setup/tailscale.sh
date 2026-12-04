@@ -111,6 +111,27 @@ EOF
   fi
 }
 
+# Install the toolkit-tailscale-watch hook from this repo (scripts/muse/hooks/).
+# Distributed with --tailscale, same pattern as --podman's watcher: the
+# repo holds the versioned hook, hooks/install.sh syncs it to ~/hooks/.
+# Idempotent (install.sh only overwrites when the live copy differs).
+tailscale_install_watcher() {
+  local hooks_install=""
+  if [[ -n "${MUSE_PAYLOAD_DIR:-}" && -f "$MUSE_PAYLOAD_DIR/hooks/install.sh" ]]; then
+    hooks_install="$MUSE_PAYLOAD_DIR/hooks/install.sh"
+  else
+    local here
+    here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../muse/hooks" 2>/dev/null && pwd)" || here=""
+    [[ -n "$here" && -f "$here/install.sh" ]] && hooks_install="$here/install.sh"
+  fi
+  if [[ -z "$hooks_install" ]]; then
+    echo "  WARN: hooks/install.sh not found — skipping toolkit-tailscale-watch install (repo checkout incomplete?)"
+    return 0
+  fi
+  bash "$hooks_install" tailscale || die "toolkit-tailscale-watch install failed"
+  ok "toolkit-tailscale-watch installed"
+}
+
 install_tailscale() {
   step "tailscale (userspace tailnet client, pinned $TS_VERSION)"
   need_cmd curl
@@ -132,6 +153,7 @@ install_tailscale() {
     skip "tailscale $ver sudah terpasang (tidak unduh ulang)"
     record_tool_path_dirs "$XDG_BIN_HOME"
     tailscale_write_launcher
+    tailscale_install_watcher
     return 0
   fi
 
@@ -183,5 +205,6 @@ install_tailscale() {
   record_tool_env_vars TS_DATA_DIR TS_STATE_DIR TS_SOCKET TS_LOG
   wire_tool tailscale TS_DATA_DIR TS_STATE_DIR TS_SOCKET TS_LOG -- "$XDG_BIN_HOME"
   tailscale_write_launcher
+  tailscale_install_watcher
 }
 

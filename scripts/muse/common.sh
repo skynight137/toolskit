@@ -195,6 +195,7 @@ INSTALL_CLOUDFLARED="${INSTALL_CLOUDFLARED:-false}"
 INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-false}"
 INSTALL_SSHX="${INSTALL_SSHX:-false}"
 INSTALL_LLM_WIKI="${INSTALL_LLM_WIKI:-false}"
+INSTALL_PODMAN="${INSTALL_PODMAN:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
 TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (one lane per VM; muse/ibox only)
 DOCTOR="${DOCTOR:-false}"
@@ -315,6 +316,7 @@ any_tool_requested() {
   [[ "${INSTALL_TAILSCALE:-false}" == true ]] && return 0
   [[ "${INSTALL_SSHX:-false}" == true ]] && return 0
   [[ "${INSTALL_LLM_WIKI:-false}" == true ]] && return 0
+  [[ "${INSTALL_PODMAN:-false}" == true ]] && return 0
   [[ "${DOCTOR:-false}" == true ]] && return 0
   return 1
 }
@@ -365,6 +367,7 @@ muse_main() {
   $INSTALL_TAILSCALE && run_install_step tailscale         install_tailscale
   $INSTALL_SSHX     && run_install_step sshx               install_sshx
   $INSTALL_LLM_WIKI && run_install_step llm-wiki           install_llm_wiki
+  $INSTALL_PODMAN   && run_install_step podman             install_podman
 
   # Fold in wiring registered inside the installers' subshells (spill file).
   load_wiring_spill

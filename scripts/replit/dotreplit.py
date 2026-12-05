@@ -12,6 +12,7 @@ edits:
   check  FILE [--role leader|commander|member]   validate + fleet rules
   envlen FILE KEY                                presence + length, no value
   set-env FILE KEY VALUE | del-env FILE KEY      [userenv.shared] ops
+  move-userenv-last FILE                         move [userenv.shared] to the end
   set-waitforport FILE WORKFLOW PORT             one workflow task's port
   add-port FILE PORT | del-port FILE PORT        identity [[ports]] pair
   add-workflow FILE SNIPPET.toml                 append one workflow block
@@ -29,7 +30,8 @@ Fleet rule (2026-11-11, escalated from WARN): NOTHING may come after
 [userenv.shared] — a violating file can be rejected by pid2 into
 Recovery Mode. `check` fails it as a fleet-rule violation, and every
 mutating op refuses to write such a file at all (no edit, no backup);
-move [userenv.shared] last by hand first.
+fix it with `move-userenv-last FILE` first (it relocates the section
+verbatim and verifies the key set is unchanged).
 
 Exit codes: 0 ok · 2 schema violation · 3 fleet-rule violation ·
 4 parse failure · 5 edit/verify failure.
@@ -143,7 +145,7 @@ def fleet_errors(doc, text, role, template=False):
         errs.append(f"sections after [userenv.shared]: {after} "
                     "(fleet rule: NOTHING may come after [userenv.shared]; "
                     "a violating file can be rejected by pid2 into Recovery "
-                    "Mode — move [userenv.shared] last before any edit)")
+                    "Mode — fix with 'dotreplit.py move-userenv-last FILE')")
     for w in doc.get("workflows", {}).get("workflow", []):
         if w.get("name") == "launch-camofox":
             for t in w.get("tasks", []):
@@ -186,14 +188,16 @@ def guarded_edit(path, mutate, intended_removed_prefixes=()):
     text = open(path).read()
     # Fleet-rule gate: a file with sections after [userenv.shared] is
     # refused outright — no edit, no backup, no write. Writing to it
-    # risks pid2 rejecting the file into Recovery Mode, and no op here
-    # can fix the section order (move [userenv.shared] last by hand).
+    # risks pid2 rejecting the file into Recovery Mode. The fix is the
+    # move-userenv-last op (which repairs the order and verifies the key
+    # set); this gate deliberately does not auto-fix, so a caller that
+    # only wants to set a key never silently rewrites section order.
     after = sections_after_userenv(text)
     if after:
         print(f"ERROR: refusing to edit {path}: sections after "
               f"[userenv.shared]: {after} (fleet rule: NOTHING may come "
-              "after [userenv.shared]; move it last before any edit)",
-              file=sys.stderr)
+              f"after [userenv.shared]; run 'dotreplit.py move-userenv-last "
+              f"{path}' first)", file=sys.stderr)
         return 3
     before = load(path)
     before_keys = keyset(before)
@@ -291,6 +295,70 @@ def op_set_env(path, key, value):
         lines.insert(e, f"{key} = {toml_str(value)}\n")
         return lines
     return guarded_edit(path, mutate)
+
+
+def op_move_userenv_last(path):
+    """Move the [userenv.shared] section to the end of the file.
+
+    Fleet rule: NOTHING may come after [userenv.shared]. Files that
+    violate it (usually [[ports]] blocks written after it, e.g. by an
+    earlier add-port or by hand) are refused by every other mutating op
+    (guarded_edit returns 3). This op is the fix: it relocates the whole
+    [userenv.shared] span — header + keys, verbatim — to the end of the
+    file, so the file becomes compliant and later edits can proceed.
+    A pure reorder: the dotted key set must be identical afterwards.
+    No-op (exit 0) when the section is missing or already last.
+    Deliberately NOT routed through guarded_edit: that gate refuses
+    exactly the files this op repairs, so the op does its own
+    backup + re-parse + key-set verification instead.
+    """
+    text = open(path).read()
+    after = sections_after_userenv(text)
+    if not after:
+        print("ok ([userenv.shared] already last or absent, nothing to move)")
+        return 0
+    before = load(path)
+    before_keys = keyset(before)
+    lines = text.splitlines(keepends=True)
+    span = find_span(lines, "[userenv.shared]")
+    if span is None:
+        print("ERROR: [userenv.shared] header found by scan but span not located",
+              file=sys.stderr)
+        return 5
+    s, e = span
+    block = lines[s:e]
+    rest = lines[:s] + lines[e:]
+    if block and not block[-1].endswith("\n"):
+        block[-1] += "\n"
+    # Drop trailing blank lines from the remainder so the move does not
+    # accumulate them, then re-add a single blank separator.
+    while rest and rest[-1].strip() == "":
+        rest.pop()
+    if rest and not rest[-1].endswith("\n"):
+        rest[-1] += "\n"
+    new_lines = rest + ["\n"] + block
+    backup = f"{path}.bak-dtr-{int(time.time())}"
+    shutil.copy2(path, backup)
+    with open(path, "w") as fh:
+        fh.writelines(new_lines)
+    try:
+        after_doc = load(path)
+        errs = schema_errors(after_doc)
+        if errs:
+            raise ValueError("schema: " + "; ".join(errs))
+        after_keys = keyset(after_doc)
+        if {_norm_idx(k) for k in after_keys} != {_norm_idx(k) for k in before_keys}:
+            raise ValueError(
+                f"key set changed by reorder: lost {sorted(before_keys - after_keys)}, "
+                f"gained {sorted(after_keys - before_keys)}")
+        if sections_after_userenv(open(path).read()):
+            raise ValueError("move did not clear the sections-after violation")
+    except Exception as exc:
+        shutil.copy2(backup, path)
+        print(f"VERIFY FAILED, restored {backup}: {exc}", file=sys.stderr)
+        return 5
+    print(f"ok (moved [userenv.shared] last, backup {backup})")
+    return 0
 
 
 def _drop_empty_table(lines, header):
@@ -655,6 +723,8 @@ def main(argv):
         return op_set_env(path, argv[3], argv[4])
     if cmd == "del-env":
         return op_del_env(path, argv[3])
+    if cmd == "move-userenv-last":
+        return op_move_userenv_last(path)
     if cmd == "set-waitforport":
         return op_set_waitforport(path, argv[3], argv[4])
     if cmd == "add-port":

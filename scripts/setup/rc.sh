@@ -800,7 +800,18 @@ EOF
 
   # dotreplit.py is stdlib-only — no tomlkit python to resolve, no
   # provisioning. Plain python3 on PATH is the only requirement.
-  if ! python3 "$REPL_SKILL_DIR/dotreplit.py" set-env "$replit_file" REPLIT_BASHRC "$target"; then
+  # Exit 3 from set-env is the fleet-rule refusal: [[ports]] (or another
+  # section) sits after [userenv.shared]. The fix is move-userenv-last
+  # (relocates the section verbatim, key set verified); retry the pin
+  # once after it. Any other failure is warned as before.
+  python3 "$REPL_SKILL_DIR/dotreplit.py" set-env "$replit_file" REPLIT_BASHRC "$target"
+  _pin_rc=$?
+  if [[ $_pin_rc -ne 0 ]]; then
+    if [[ $_pin_rc -eq 3 ]] && python3 "$REPL_SKILL_DIR/dotreplit.py" move-userenv-last "$replit_file" \
+      && python3 "$REPL_SKILL_DIR/dotreplit.py" set-env "$replit_file" REPLIT_BASHRC "$target"; then
+      ok "workflow bashrc pinned: REPLIT_BASHRC=$target (.replit userenv, [userenv.shared] moved last first)"
+      return 0
+    fi
     warn ".replit REPLIT_BASHRC pin failed — workflow shells keep the platform env"
     return 0
   fi

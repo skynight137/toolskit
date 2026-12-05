@@ -262,17 +262,26 @@ def op_envlen(path, key):
 
 
 def _env_span(lines):
-    span = find_span(lines, "[userenv.shared]")
-    if span is None:
-        print("[userenv.shared] header not found", file=sys.stderr)
-    return span
+    # Silent when absent: set-env creates the section, del-env aborts via
+    # guarded_edit's "edit aborted" message. (Was printing "header not
+    # found" here, which read as a failure even when set-env succeeds.)
+    return find_span(lines, "[userenv.shared]")
 
 
 def op_set_env(path, key, value):
     def mutate(lines):
         span = _env_span(lines)
         if span is None:
-            return None
+            # No [userenv.shared] yet: append it LAST (fleet rule: nothing
+            # may come after it) with the key, instead of aborting.
+            if lines:
+                if not lines[-1].endswith("\n"):
+                    lines[-1] += "\n"
+                lines.append("\n[userenv.shared]\n")
+            else:
+                lines.append("[userenv.shared]\n")
+            lines.append(f"{key} = {toml_str(value)}\n")
+            return lines
         s, e = span
         kv = re.compile(rf"^\s*{re.escape(key)}\s*=")
         for i in range(s + 1, e):

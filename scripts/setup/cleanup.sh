@@ -132,6 +132,7 @@ clean_paths_for() {
     qbt)           echo "$XDG_BIN_HOME/qbittorrent-nox" ;;
     aria2)         echo "$XDG_BIN_HOME/aria2c" ;;
     ffmpeg)        echo "$XDG_BIN_HOME/ffmpeg ffprobe ffplay" ;;
+    7z)            echo "$XDG_BIN_HOME/7z 7zz" ;;
     cloudflared)   echo "$XDG_BIN_HOME/cloudflared" ;;
     tailscale)     echo "$XDG_BIN_HOME/{tailscale,tailscaled,launch-tailscaled} + file sshd di $RS_DIR (sshd_config, host key, sshd.pid/log) + state tailnet + blok ssh config & [host]:$RS_PORT di known_hosts + baris repl-hop ($HOME/.ssh tetap ada)" ;;
     sshx)          echo "$XDG_BIN_HOME/sshx" ;;
@@ -334,6 +335,15 @@ clean_ffmpeg() {
   step "Removing FFmpeg"
   rm -f "$XDG_BIN_HOME/ffmpeg" "$XDG_BIN_HOME/ffprobe" "$XDG_BIN_HOME/ffplay"
   ok "FFmpeg removed"
+}
+
+clean_7z() {
+  if ! _present "$XDG_BIN_HOME/7z" "$XDG_BIN_HOME/7zz"; then
+    nothing_removed "7z"; return 0
+  fi
+  step "Removing 7z"
+  rm -f "$XDG_BIN_HOME/7z" "$XDG_BIN_HOME/7zz"
+  ok "7z removed"
 }
 
 clean_cloudflared() {
@@ -680,6 +690,7 @@ clean() {
       clean_qbt
       clean_aria2
       clean_ffmpeg
+      clean_7z
       clean_cloudflared
       clean_tailscale
       clean_sshx
@@ -732,6 +743,7 @@ clean() {
         qbt)           clean_qbt ;;
         aria2)         clean_aria2 ;;
         ffmpeg)        clean_ffmpeg ;;
+        7z)            clean_7z ;;
         cloudflared)   clean_cloudflared ;;
         tailscale)     clean_tailscale ;;
         sshx)          clean_sshx ;;
@@ -775,6 +787,7 @@ clean() {
           qbt)      clean_qbt ;;
           aria2)    clean_aria2 ;;
           ffmpeg)   clean_ffmpeg ;;
+          7z)       clean_7z ;;
           cloudflared) clean_cloudflared ;;
           tailscale)   clean_tailscale ;;
           sshx)        clean_sshx ;;

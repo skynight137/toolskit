@@ -56,6 +56,9 @@ doctor() {
   # FFmpeg probes with -version (single dash): --version prints the banner
   # and exits 8 by design, so the generic --version probe false-fails.
   check_tool "FFmpeg" "$XDG_BIN_HOME/ffmpeg" -version
+  # 7z has no --version (exits 7); the 'i' (info) command prints the
+  # banner and exits 0, so it is the probe.
+  check_tool "7z" "$XDG_BIN_HOME/7z" i
   # Remote access (see references/exposing-ports.md). All three are optional
   # extras; tailscale takes a SUBCOMMAND ('version'), not a flag.
   check_tool "cloudflared" "$XDG_BIN_HOME/cloudflared"

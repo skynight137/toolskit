@@ -37,6 +37,7 @@ Options:
   -q, --qbt                 Install qBittorrent-nox (static binary from GitHub releases)
   -a2, --aria2              Install aria2c (static musl binary from GitHub releases)
   -f, --ffmpeg              Install FFmpeg (BtbN static GPL build: ffmpeg/ffprobe/ffplay)
+  --7z                      Install 7z (official 7-Zip for Linux: 7z + 7zz binaries)
   -cf, --cloudflared        Install cloudflared (Cloudflare Tunnel client; direct binary,
                         no checksum published upstream). See references/exposing-ports.md
   -ts, --tailscale          Install tailscale + tailscaled saja (userspace client, SHA256-verified
@@ -174,6 +175,7 @@ parse_args() {
       -q|--qbt)                  INSTALL_QBT=true ;;
       -a2|--aria2)               INSTALL_ARIA2=true ;;
       -f|--ffmpeg)               INSTALL_FFMPEG=true ;;
+      --7z)                      INSTALL_7Z=true ;;
       -cf|--cloudflared)         INSTALL_CLOUDFLARED=true ;;
       -ts|--tailscale)           INSTALL_TAILSCALE=true ;;
       -sx|--sshx)                INSTALL_SSHX=true ;;
@@ -236,7 +238,7 @@ parse_args() {
   if ! $CLEAN && ! $INSTALL_ANDROID && ! $INSTALL_JAVA && ! $INSTALL_NODE && ! $INSTALL_UV \
      && ! $INSTALL_ZSH && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
      && ! $INSTALL_HERMES && ! $INSTALL_ORI && ! $INSTALL_RCLONE \
-     && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG \
+     && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
      && ! $INSTALL_CAMOFOX && ! $INSTALL_CLOUDFLARED \
      && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT \
      && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI \
@@ -259,6 +261,7 @@ parse_args() {
     INSTALL_QBT=true
     INSTALL_ARIA2=true
     INSTALL_FFMPEG=true
+    INSTALL_7Z=true
     INSTALL_CLOUDFLARED=true
     INSTALL_TAILSCALE=true
     INSTALL_SSHX=true

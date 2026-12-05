@@ -41,7 +41,7 @@ main() {
       && ! $INSTALL_ANDROID && ! $INSTALL_JAVA && ! $INSTALL_NODE && ! $INSTALL_UV \
       && ! $INSTALL_ZSH && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
       && ! $INSTALL_HERMES && ! $INSTALL_ORI && ! $INSTALL_RCLONE \
-      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG \
+      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
       && ! $INSTALL_CAMOFOX && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI \
       && ! $INSTALL_TOR \
       && ! $INSTALL_CLOUDFLARED && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT; then
@@ -126,6 +126,7 @@ main() {
   $INSTALL_QBT      && run_install_step qbt                install_qbt
   $INSTALL_ARIA2    && run_install_step aria2              install_aria2
   $INSTALL_FFMPEG   && run_install_step ffmpeg             install_ffmpeg
+  $INSTALL_7Z       && run_install_step 7z                 install_7z
   $INSTALL_CLOUDFLARED && run_install_step cloudflared      install_cloudflared
   $INSTALL_TAILSCALE && run_install_step tailscale         install_tailscale
   $INSTALL_SSHX     && run_install_step sshx               install_sshx

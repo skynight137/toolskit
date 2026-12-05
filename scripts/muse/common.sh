@@ -191,6 +191,7 @@ INSTALL_RCLONE="${INSTALL_RCLONE:-false}"
 INSTALL_QBT="${INSTALL_QBT:-false}"
 INSTALL_ARIA2="${INSTALL_ARIA2:-false}"
 INSTALL_FFMPEG="${INSTALL_FFMPEG:-false}"
+INSTALL_7Z="${INSTALL_7Z:-false}"
 INSTALL_CLOUDFLARED="${INSTALL_CLOUDFLARED:-false}"
 INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-false}"
 INSTALL_SSHX="${INSTALL_SSHX:-false}"
@@ -312,6 +313,7 @@ any_tool_requested() {
   [[ "${INSTALL_QBT:-false}" == true ]] && return 0
   [[ "${INSTALL_ARIA2:-false}" == true ]] && return 0
   [[ "${INSTALL_FFMPEG:-false}" == true ]] && return 0
+  [[ "${INSTALL_7Z:-false}" == true ]] && return 0
   [[ "${INSTALL_CLOUDFLARED:-false}" == true ]] && return 0
   [[ "${INSTALL_TAILSCALE:-false}" == true ]] && return 0
   [[ "${INSTALL_SSHX:-false}" == true ]] && return 0
@@ -325,7 +327,7 @@ muse_main() {
   if [[ "${INSTALL_ALL:-false}" == true ]]; then
     INSTALL_NODE=true; INSTALL_OPENCODE=true; INSTALL_OLLAMA=true; INSTALL_CLAUDE=true
     INSTALL_HERMES=true; INSTALL_ORI=true; INSTALL_RCLONE=true; INSTALL_QBT=true
-    INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
+    INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_7Z=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
     INSTALL_SSHX=true
   fi
   local _any_install=false
@@ -339,6 +341,7 @@ muse_main() {
   [[ "${INSTALL_QBT:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_ARIA2:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_FFMPEG:-false}" == true ]] && _any_install=true
+  [[ "${INSTALL_7Z:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_CLOUDFLARED:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_TAILSCALE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_SSHX:-false}" == true ]] && _any_install=true
@@ -363,6 +366,7 @@ muse_main() {
   $INSTALL_QBT      && run_install_step qbt                install_qbt
   $INSTALL_ARIA2    && run_install_step aria2              install_aria2
   $INSTALL_FFMPEG   && run_install_step ffmpeg             install_ffmpeg
+  $INSTALL_7Z       && run_install_step 7z                 install_7z
   $INSTALL_CLOUDFLARED && run_install_step cloudflared      install_cloudflared
   $INSTALL_TAILSCALE && run_install_step tailscale         install_tailscale
   $INSTALL_SSHX     && run_install_step sshx               install_sshx

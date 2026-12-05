@@ -22,6 +22,7 @@ _MENU_ITEMS=(
   "qbt|qBittorrent-nox (headless BitTorrent)"
   "aria2|aria2c (download utility)"
   "ffmpeg|FFmpeg (static GPL build)"
+  "7z|7z (7-Zip archiver)"
   "cloudflared|cloudflared (Cloudflare Tunnel client)"
   "tailscale|tailscale (userspace tailnet client)"
   "sshx|sshx (collaborative web terminal)"
@@ -251,6 +252,7 @@ _menu_apply() {
       qbt)      INSTALL_QBT=true ;;
       aria2)    INSTALL_ARIA2=true ;;
       ffmpeg)   INSTALL_FFMPEG=true ;;
+      7z)       INSTALL_7Z=true ;;
       cloudflared) INSTALL_CLOUDFLARED=true ;;
       tailscale)   INSTALL_TAILSCALE=true ;;
       sshx)        INSTALL_SSHX=true ;;

@@ -140,6 +140,7 @@ while [[ $# -gt 0 ]]; do
     -q|--qbt) INSTALL_QBT=true; SELECTED=1; shift ;;
     -a2|--aria2) INSTALL_ARIA2=true; SELECTED=1; shift ;;
     -f|--ffmpeg) INSTALL_FFMPEG=true; SELECTED=1; shift ;;
+    --7z) INSTALL_7Z=true; SELECTED=1; shift ;;
     -cf|--cloudflared) INSTALL_CLOUDFLARED=true; SELECTED=1; shift ;;
     -ts|--tailscale) INSTALL_TAILSCALE=true; SELECTED=1; shift ;;
     -sx|--sshx) INSTALL_SSHX=true; SELECTED=1; shift ;;
@@ -189,6 +190,7 @@ source "$_SETUP_DIR/rclone.sh"
 source "$_SETUP_DIR/qbittorrent.sh"
 source "$_SETUP_DIR/aria2c.sh"
 source "$_SETUP_DIR/ffmpeg.sh"
+source "$_SETUP_DIR/7z.sh"
 source "$_SETUP_DIR/cloudflared.sh"
 source "$_SETUP_DIR/tailscale.sh"
 source "$_SETUP_DIR/sshx.sh"

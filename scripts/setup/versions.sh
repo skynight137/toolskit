@@ -55,6 +55,16 @@ ARIA2_RELEASE_BASE="https://github.com/abcfy2/aria2-static-build/releases/downlo
 FFMPEG_VERSION="N-129398-gbfce5ca571"
 FFMPEG_RELEASE_TAG="autobuild-2026-11-29-12-41"
 FFMPEG_RELEASE_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download"
+# 7z: official 7-Zip for Linux (ip7z/7zip releases — 7-zip.org links the
+# Linux tarballs there since 26.06; /a/ only hosts the older 23.01). The
+# tarball holds a '7zz' binary; the lane installs it as both '7z' (the name
+# xbotz's SevenZService resolves) and '7zz'. No checksum asset upstream —
+# size + SHA256 pins live in scripts/setup/7z.sh and move with this version.
+# Asset name drops the dots: 26.06 -> 7z2606-linux-<arch>.tar.xz.
+# (Named SEVENZ_* — a bash variable cannot start with a digit, so 7Z_* is
+# not a valid assignment.)
+SEVENZ_VERSION="26.06"
+SEVENZ_RELEASE_BASE="https://github.com/ip7z/7zip/releases/download"
 
 # Remote access (direct binaries — see references/exposing-ports.md)
 # cloudflared: Cloudflare's tunnel client. Versionless asset names,

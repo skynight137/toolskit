@@ -408,7 +408,10 @@ start_sshd() {
   # else persists. Start-only-if-down; the permission end state is
   # re-asserted on every call (without it, both test boxes needed
   # manual permission surgery before sshd would start).
-  if [[ "$(readlink /root/.ssh 2>/dev/null)" != "$SSHDIR" ]]; then rm -rf /root/.ssh; ln -s "$SSHDIR" /root/.ssh; fi
+  # Only when the service user is root: the link exists so root sshd sessions
+  # (authorized_keys + session-environment file) resolve into the store.
+  # With a non-root service user nothing reads /root/.ssh, so do not create it.
+  if [[ "$SSH_USER" == root && "$(readlink /root/.ssh 2>/dev/null)" != "$SSHDIR" ]]; then rm -rf /root/.ssh; ln -s "$SSHDIR" /root/.ssh; fi
   # One-home migration (2026-11-23): the .muse bundle is gone — the
   # worker lives at $HOME with user units, so no /root/.muse link is
   # created any more. Only remove a link whose target is already gone.
@@ -789,9 +792,11 @@ fi
 if [[ "$SSHDIR" != "$HOME/.ssh" ]]; then
   [[ -e "$HOME/.ssh" ]] || ln -s "$SSHDIR" "$HOME/.ssh"
 fi
-# /root/.ssh always points at the store: root's passwd home is /root
-# (ephemeral), so tooling that resolves ~ via passwd needs the link.
-if [[ "$(readlink /root/.ssh 2>/dev/null)" != "$SSHDIR" ]]; then rm -rf /root/.ssh; ln -s "$SSHDIR" /root/.ssh; fi
+# /root/.ssh points at the store only when the service user is root: root's
+# passwd home is /root (ephemeral), and root sshd sessions resolve their
+# authorized_keys + environment file through the link. With a non-root
+# service user nothing reads /root/.ssh, so the link is not created.
+if [[ "$SSH_USER" == root && "$(readlink /root/.ssh 2>/dev/null)" != "$SSHDIR" ]]; then rm -rf /root/.ssh; ln -s "$SSHDIR" /root/.ssh; fi
 
 say "shared env (~/.bashrc) + .env template"
 # The shared env lives DIRECTLY in ~/.bashrc on muse (see BASHRC above).

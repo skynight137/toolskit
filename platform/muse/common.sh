@@ -345,6 +345,11 @@ muse_main() {
     INSTALL_HERMES=true; INSTALL_RCLONE=true; INSTALL_QBT=true
     INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_7Z=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
     INSTALL_SSHX=true; INSTALL_JAVA=true; INSTALL_ANDROID=true; INSTALL_MOLI=true; INSTALL_CAMOFOX=true; INSTALL_TOUR_VENV=true
+    # Tor is dispatched separately in the profile (after muse_main) via
+    # DO_TOR, not an INSTALL_* flag — set it here so --all installs tor
+    # too (install-only, same semantics as solo --tor). Before this,
+    # --all never ran the tor lane at all (fresh-VM test, 2026-12-08).
+    DO_TOR=1
   fi
   local _any_install=false
   [[ "${INSTALL_NODE:-false}" == true ]] && _any_install=true

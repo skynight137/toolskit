@@ -59,8 +59,9 @@
 #                        Valid targets: all, android-tools, java, uv, node,
 #                        oc, opencode, ollama, claude, hermes, camofox,
 #                        moli, hermes-chromium, rclone, qbt, aria2, ffmpeg,
-#                        cloudflared, tailscale, sshx. Bare --clean needs
-#                        an explicit target (no pick-menu on ibox).
+#                        cloudflared, tailscale, sshx, 7z, podman,
+#                        tour-venv. Bare --clean needs an explicit target
+#                        (no pick-menu on ibox).
 #   --clean all          wipe the entire toolchain (binaries + payload +
 #                        env wiring). Same as --clean --all.
 #   --help               print this usage and exit.

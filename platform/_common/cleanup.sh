@@ -129,6 +129,8 @@ clean_paths_for() {
     aria2)         echo "$XDG_BIN_HOME/aria2c" ;;
     ffmpeg)        echo "$XDG_BIN_HOME/ffmpeg ffprobe ffplay" ;;
     7z)            echo "$XDG_BIN_HOME/7z 7zz" ;;
+    podman)        echo "$HOME/podman-static + $XDG_BIN_HOME/{podman,podman-keeper,crun} + keeper unit/timer + watcher hook" ;;
+    tour-venv)     echo "${TOUR_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tour}/venv (tour config kept)" ;;
     cloudflared)   echo "$XDG_BIN_HOME/cloudflared" ;;
     tailscale)     echo "$XDG_BIN_HOME/{tailscale,tailscaled,launch-tailscaled} + file sshd di $RS_DIR (sshd_config, host key, sshd.pid/log) + state tailnet + blok ssh config & [host]:$RS_PORT di known_hosts + baris repl-hop ($HOME/.ssh tetap ada)" ;;
     sshx)          echo "$XDG_BIN_HOME/sshx" ;;
@@ -320,6 +322,51 @@ clean_7z() {
   step "Removing 7z"
   rm -f "$XDG_BIN_HOME/7z" "$XDG_BIN_HOME/7zz"
   ok "7z removed"
+}
+
+clean_podman() {
+  local _bundle="$HOME/podman-static"
+  if ! _present "$_bundle" "$XDG_BIN_HOME/podman" "$XDG_BIN_HOME/podman-keeper" "$XDG_BIN_HOME/crun"; then
+    nothing_removed "Podman"; return 0
+  fi
+  step "Removing Podman (static bundle + keeper + watcher hook)"
+  # Stop + disable the keeper timer FIRST: the keeper re-installs itself
+  # when it finds the bundle missing, so a clean that leaves the timer
+  # behind is undone on the next tick.
+  if command -v systemctl >/dev/null 2>&1; then
+    ${SUDO:-} systemctl stop podman-keeper.timer podman-keeper.service 2>/dev/null || true
+    ${SUDO:-} systemctl disable podman-keeper.timer podman-keeper.service 2>/dev/null || true
+    ${SUDO:-} rm -f /etc/systemd/system/podman-keeper.service /etc/systemd/system/podman-keeper.timer 2>/dev/null || true
+    ${SUDO:-} systemctl daemon-reload 2>/dev/null || true
+  fi
+  # The watcher hook re-installs podman when the keeper is missing — a
+  # clean that leaves it behind is undone on the next hook tick. Remove it
+  # as one unit via manage.sh (archives def+script+state, recoverable);
+  # re-installing podman re-installs the hook. Muse-only: the hook lives
+  # in ~/hooks, which only the muse profile populates.
+  if [[ -f "$HOME/hooks/definitions/toolkit-podman-watch.json" && -n "${REPO_ROOT:-}" && -x "$REPO_ROOT/platform/muse/hooks/manage.sh" ]]; then
+    bash "$REPO_ROOT/platform/muse/hooks/manage.sh" remove toolkit-podman-watch 2>/dev/null \
+      || warn "podman watcher hook could not be removed — remove it by hand: bash $REPO_ROOT/platform/muse/hooks/manage.sh remove toolkit-podman-watch"
+  fi
+  rm -rf "$_bundle"
+  rm -f "$XDG_BIN_HOME/podman" "$XDG_BIN_HOME/podman-keeper" "$XDG_BIN_HOME/crun"
+  # containers.conf points conmon at the bundle — remove it only when it
+  # still references the bundle (a system podman conf is not ours to delete).
+  local _conf="$HOME/.config/containers/containers.conf"
+  if [[ -f "$_conf" ]] && grep -q "podman-static" "$_conf" 2>/dev/null; then
+    rm -f "$_conf"
+  fi
+  ok "Podman removed"
+}
+
+clean_tour_venv() {
+  local _tour_home="${TOUR_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tour}"
+  if ! _present "$_tour_home/venv"; then
+    nothing_removed "tour venv"; return 0
+  fi
+  step "Removing tour venv"
+  rm -rf "$_tour_home/venv"
+  ok "tour venv removed (tour config in $_tour_home kept)"
 }
 
 clean_cloudflared() {
@@ -672,7 +719,7 @@ clean() {
   local _pf=""
   case "$CLEAN_TARGET" in
     ""|all) _pf="" ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv)
       _pf="$CLEAN_TARGET"; [[ "$_pf" == android-tools ]] && _pf=android; [[ "$_pf" == oc ]] && _pf=opencode ;;
   esac
   if [[ -n "$_pf" ]]; then
@@ -689,7 +736,7 @@ clean() {
   summary="$CLEAN_TARGET"
   hint="bash install.sh --all"
   case "$CLEAN_TARGET" in
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv)
       hint="bash install.sh --$CLEAN_TARGET"
       ;;
   esac
@@ -735,9 +782,11 @@ clean() {
       clean_moli
       clean_tor
       clean_hermes_chromium
+      clean_podman
+      clean_tour_venv
       ok "Full toolchain cleanup complete"
       ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv)
       # Drop this tool's wiring from the managed blocks FIRST, then remove
       # the binaries + payload. Labels here differ from
       # wire_tool ownership labels: android-tools -> android, oc -> opencode.
@@ -778,6 +827,8 @@ clean() {
         cloudflared)   clean_cloudflared ;;
         tailscale)     clean_tailscale ;;
         sshx)          clean_sshx ;;
+        podman)        clean_podman ;;
+        tour-venv)     clean_tour_venv ;;
       esac
       ;;
     "")
@@ -818,12 +869,14 @@ clean() {
           cloudflared) clean_cloudflared ;;
           tailscale)   clean_tailscale ;;
           sshx)        clean_sshx ;;
+          podman)      clean_podman ;;
+          tour-venv)   clean_tour_venv ;;
           *)        warn "Unknown clean target '$label' — skipped" ;;
         esac
       done
       ;;
     *)
-      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx"
+      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx, 7z, podman, tour-venv"
       ;;
   esac
   # Manifest mop-up: remove anything install recorded for the labels this
@@ -834,7 +887,7 @@ clean() {
   # records by design, so it is a no-op there.
   local -a _sweep_labels=()
   case "$CLEAN_TARGET" in
-    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx) ;;
+    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx 7z podman tour-venv) ;;
     "")  _sweep_labels=("${CLEAN_TOOLS[@]}") ;;
     *)   local _one="$CLEAN_TARGET"
          [[ "$_one" == android-tools ]] && _one=android

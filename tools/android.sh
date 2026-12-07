@@ -140,11 +140,28 @@ install_sdk_pkg() {
   echo "  Installing $label..."
   local log_file
   log_file="$(mktemp)"
-  if ! ANDROID_HOME="$SDK" \
-       JAVA_HOME="$JAVA_HOME" \
-       JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE $(android_jvm_proxy_opts)" \
-       "$SDK/cmdline-tools/bin/sdkmanager" \
-         --sdk_root="$SDK" "$pkg" >"$log_file" 2>&1; then
+  # Retry: sdkmanager fetches a manifest over the egress proxy and the
+  # fetch is flaky ("IO exception while downloading manifest" -> "Failed
+  # to find package 'platform-tools'", --all run 2026-12-08; the solo run
+  # right after succeeded). 3 attempts, 15s apart; a deterministic failure
+  # (bad package name) fails 3x and dies the same way as before.
+  local _attempt=1 _rc=0
+  while (( _attempt <= 3 )); do
+    if ANDROID_HOME="$SDK" \
+         JAVA_HOME="$JAVA_HOME" \
+         JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE $(android_jvm_proxy_opts)" \
+         "$SDK/cmdline-tools/bin/sdkmanager" \
+           --sdk_root="$SDK" "$pkg" >"$log_file" 2>&1; then
+      _rc=0; break
+    fi
+    _rc=$?
+    if (( _attempt < 3 )); then
+      echo "  sdkmanager $pkg failed (attempt $_attempt/3) — retrying in 15s..."
+      sleep 15
+    fi
+    _attempt=$(( _attempt + 1 ))
+  done
+  if (( _rc != 0 )); then
     cat "$log_file" >&2
     rm -f "$log_file"
     die "Android SDK package installation failed: $pkg"
@@ -186,7 +203,10 @@ install_android_tools() {
   install_sdk_pkg "build-tools;$ANDROID_BUILD_TOOLS" "Android build tools $ANDROID_BUILD_TOOLS"
 
   symlink_bins "$SDK/cmdline-tools/bin" sdkmanager avdmanager
-  symlink_bins "$SDK/platform-tools" adb
+  # platform-tools ships adb + fastboot; both belong on PATH (a solo
+  # install used to link adb only, leaving fastboot 37.0.3 callable only
+  # by its full SDK path — fresh-VM test, 2026-12-08).
+  symlink_bins "$SDK/platform-tools" adb fastboot
   ok "Android bin dirs registered"
 
   step "Writing local.properties"

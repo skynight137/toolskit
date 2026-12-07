@@ -41,7 +41,7 @@ install_node() {
   tar --no-same-owner -xJf "$tmp" -C "$XDG_DATA_HOME"
   local extracted="$XDG_DATA_HOME/$(tar -tf "$tmp" | head -1 | cut -d/ -f1)"
   { [[ -n "$extracted" ]] && [[ -d "$extracted" ]]; } || die "Node.js extraction produced no directory"
-  cp -a "$extracted"/. "$NODE_DIR"/
+  cp -a --no-preserve=ownership "$extracted"/. "$NODE_DIR"/
   rm -rf "$tmp" "$extracted"
 
   symlink_bins "$NODE_DIR/bin" node npm npx

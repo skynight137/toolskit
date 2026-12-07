@@ -237,11 +237,20 @@ camofox_pin_playwright() {
 #      `camofox-browser` launches Firefox with no GTK stack.
 camofox_write_env_snippet() {
   local f="$CAMOFOX_ENV_SNIPPET"
-  [[ -s "$CAMOFOX_CLOSURE_FILE" ]] || return 0
+  # Replit: the GTK closure is the whole point — without it the snippet is
+  # useless, so return early. Debian (muse/ibox): there is no closure —
+  # the system GTK from apt is on the loader's default path — so write the
+  # snippet WITHOUT the LD_LIBRARY_PATH line instead of returning early.
+  # (Returning early here is why a Debian install never got env.sh at all.)
+  if [[ -n "${REPL_HOME:-}" ]]; then
+    [[ -s "$CAMOFOX_CLOSURE_FILE" ]] || return 0
+  fi
   mkdir -p "$(dirname "$f")"
   {
     echo "# camofox runtime env (install.sh --camofox). Source before camofox-browser."
-    echo "export LD_LIBRARY_PATH=\"\$(cat \"$CAMOFOX_CLOSURE_FILE\")\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\""
+    if [[ -s "$CAMOFOX_CLOSURE_FILE" ]]; then
+      echo "export LD_LIBRARY_PATH=\"\$(cat \"$CAMOFOX_CLOSURE_FILE\")\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}\""
+    fi
     echo "export CAMOUFOX_INSTALL_DIR=\"$CAMOUFOX_INSTALL_DIR\""
     # State dirs: without these the server defaults every one to $HOME/.camofox
     # (lib/config.js:139-142) — wiped on recreate, so a cookie jar/login dies
@@ -382,7 +391,10 @@ if ! command -v camofox-browser >/dev/null 2>&1; then
   echo "  Fix: $NOW --camofox" >&2
   missing=1
 fi
-if [[ ! -s "$CLOSURE" ]]; then
+# Replit only: on a Debian VM there is no closure (system GTK from apt is
+# on the loader path), so a missing closure.txt is normal there, not a
+# refusal reason.
+if [[ -n "${REPL_HOME:-}" && ! -s "$CLOSURE" ]]; then
   echo "launch-camofox-browser: the GTK/X11 lib closure is missing ($CLOSURE)." >&2
   echo "  Camofox's Firefox cannot start without it (libgtk-3.so.0)." >&2
   echo "  Fix: $NOW --camofox" >&2
@@ -654,6 +666,14 @@ install_camofox() {
   # (see camofox_ensure_node). Installs it via --node's installer if absent.
   camofox_ensure_node
   mkdir -p "$XDG_BIN_HOME" "$CAMOFOX_STATE_DIR" "$CAMOUFOX_INSTALL_DIR"
+  # TMPDIR: the npm postinstall stages the 663MB browser download in the
+  # OS temp dir — /tmp on a muse VM is a 512MB tmpfs, so the install
+  # ENOSPCs mid-download, always (fresh-VM test, 2026-12-08, proven 3x).
+  # Stage under $XDG_CACHE_HOME instead (same disk as the engine dir).
+  # Scoped to the two download commands via a TMPDIR prefix, so it never
+  # leaks into the rest of the run.
+  local _cf_tmpdir="${XDG_CACHE_HOME:-$HOME/.cache}/camofox-tmp"
+  mkdir -p "$_cf_tmpdir"
   # Re-anchor closure.txt/env.sh from the older $XDG_DATA_HOME/camofox layout.
   camofox_migrate_aux_files
 
@@ -667,7 +687,7 @@ install_camofox() {
   # Scoped to THIS install only — it does not touch the global guard
   # (npm_config_dangerously_allow_all_scripts stays unset, per rc.sh policy).
   echo "  npm install -g --allow-scripts=$CAMOFOX_NPM_PKG,better-sqlite3 $CAMOFOX_NPM_PKG@$CAMOFOX_VERSION"
-  npm install -g --allow-scripts="$CAMOFOX_NPM_PKG,better-sqlite3" --registry=https://registry.npmjs.org/ "$CAMOFOX_NPM_PKG@$CAMOFOX_VERSION" \
+  TMPDIR="$_cf_tmpdir" npm install -g --allow-scripts="$CAMOFOX_NPM_PKG,better-sqlite3" --registry=https://registry.npmjs.org/ "$CAMOFOX_NPM_PKG@$CAMOFOX_VERSION" \
     || die "npm install -g $CAMOFOX_NPM_PKG@$CAMOFOX_VERSION failed"
   [[ -x "$XDG_BIN_HOME/camofox-browser" || -x "$NODE_DIR/bin/camofox-browser" ]] \
     || command -v camofox-browser >/dev/null 2>&1 \
@@ -721,7 +741,7 @@ install_camofox() {
     skip "Camoufox engine present: $CAMOUFOX_INSTALL_DIR ($(cat "$CAMOUFOX_INSTALL_DIR/version.json" 2>/dev/null))"
   else
     echo "  fetching Camoufox engine into $CAMOUFOX_INSTALL_DIR (~1.3 GB)"
-    ( cd "$(camofox_pkg_dir)" && CAMOUFOX_INSTALL_DIR="$CAMOUFOX_INSTALL_DIR" node lib/camoufox-download.js ) \
+    ( cd "$(camofox_pkg_dir)" && TMPDIR="$_cf_tmpdir" CAMOUFOX_INSTALL_DIR="$CAMOUFOX_INSTALL_DIR" node lib/camoufox-download.js ) \
       || die "Camoufox engine fetch failed"
   fi
 

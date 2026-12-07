@@ -75,9 +75,27 @@ install_hermes() {
   if [[ "$REPLIT_MODE" != true ]]; then
     uv_serial=(UV_CONCURRENT_DOWNLOADS=1 UV_HTTP_TIMEOUT=120)
   fi
-  if ! env "${uv_serial[@]}" HERMES_HOME="$HERMES_HOME" HOME="$hermes_home" \
-    bash "$installer" --skip-setup --skip-browser --skip-computer-use; then
-    echo "  installer failed — trying the proven serial repair (uv sync + pm repair)"
+  # Retry the upstream installer: it clones the repo (--filter=blob:none)
+  # and fetches the release at checkout, both over the egress proxy — a
+  # transient connect timeout (or a GitHub API 403 rate limit) fails the
+  # whole install even though a re-run succeeds (solo run 2026-12-08 took
+  # ~20 min; the --all run died on a connect timeout). 3 attempts, 60s
+  # apart (the sleep also lets a rate-limit window pass). A deterministic
+  # failure fails 3x and falls through to the serial repair below.
+  local _hermes_attempt=1 _hermes_ok=0
+  while (( _hermes_attempt <= 3 )); do
+    if env "${uv_serial[@]}" HERMES_HOME="$HERMES_HOME" HOME="$hermes_home" \
+      bash "$installer" --skip-setup --skip-browser --skip-computer-use; then
+      _hermes_ok=1; break
+    fi
+    if (( _hermes_attempt < 3 )); then
+      echo "  installer failed (attempt $_hermes_attempt/3) — retrying in 60s..."
+      sleep 60
+    fi
+    _hermes_attempt=$(( _hermes_attempt + 1 ))
+  done
+  if (( _hermes_ok == 0 )); then
+    echo "  installer failed after 3 attempts — trying the proven serial repair (uv sync + pm repair)"
     hermes_serial_repair || die "Hermes installer failed"
   fi
   rm -f "$installer"

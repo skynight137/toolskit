@@ -37,7 +37,7 @@ install_java() {
   EXTRACTED=$(ls "$TMP_DIR")
   [[ -n "$EXTRACTED" ]] || die "JDK extraction produced an empty directory"
   mkdir -p "$JAVA_HOME"
-  cp -a "$TMP_DIR/$EXTRACTED"/. "$JAVA_HOME/"
+  cp -a --no-preserve=ownership "$TMP_DIR/$EXTRACTED"/. "$JAVA_HOME/"
   rm -rf "$TMP_DIR" "$TMP_TGZ"
 
   symlink_bins "$JAVA_HOME/bin" java javac jar jshell javap

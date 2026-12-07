@@ -18,9 +18,9 @@ if [ ! -f "$KEEPER_TIMER" ]; then
     keeper_missing=1
 fi
 
-# Static-only design (2026-12-01): podman is NOT on PATH. Check the static
-# binary directly instead of `command -v podman` (which is permanently
-# false and would make this hook fire forever even when healthy).
+# The installer symlinks the static binary into $XDG_BIN_HOME (podman IS on
+# PATH now), but the keeper needs the BUNDLE, not just any podman on PATH —
+# so check the static binary directly (the source of truth).
 STATIC_PODMAN=$HOME/podman-static/podman-linux-amd64/usr/local/bin/podman
 if [ ! -x "$STATIC_PODMAN" ]; then
     podman_missing=1

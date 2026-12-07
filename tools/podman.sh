@@ -210,6 +210,15 @@ install_podman() {
     ok "static podman installed: $($podman_bin --version 2>/dev/null)"
   fi
 
+  # 1a. PATH the binary: the static bundle lives under $HOME/podman-static,
+  #     which is NOT on PATH — without a symlink `podman` is "command not
+  #     found" even though the install exited 0 (fresh-VM test, 2026-12-08).
+  #     Idempotent (ln -sfn); clean_podman removes it. The keeper and the
+  #     watcher hook still address the bundle by its full path, so this
+  #     changes only the interactive/CLI surface, not the keeper's.
+  ln -sfn "$podman_bin" "$XDG_BIN_HOME/podman"
+  ok "podman on PATH: $XDG_BIN_HOME/podman -> $podman_bin"
+
   # 1b. Rootless podman needs newuidmap/newgidmap (the uidmap package)
   # for user namespaces with multiple IDs — without it `podman info`
   # dies 'newuidmap: executable file not found in $PATH'. Debian-only

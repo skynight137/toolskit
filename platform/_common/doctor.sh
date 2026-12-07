@@ -209,10 +209,21 @@ doctor() {
   # object file` — surfacing to the client as an opaque 500 on cookie import
   # (six logged "rp" runs hit this). Gate on the wiring, not just the binary.
   if [[ -x "$XDG_BIN_HOME/camofox-browser" || -x "$NODE_DIR/bin/camofox-browser" ]]; then
-    if [[ -s "$CAMOFOX_CLOSURE_FILE" ]]; then
-      ok "camofox lib closure ($(tr ':' '\n' < "$CAMOFOX_CLOSURE_FILE" | grep -c .) lib dirs)"
+    # Replit: the GTK closure is the lib path — without it Firefox cannot
+    # start. Debian (muse/ibox): there is no closure; the system GTK from
+    # apt is on the loader's default path — verify it is resolvable
+    # instead of demanding a closure file that can never exist there.
+    if [[ -n "${REPL_HOME:-}" ]]; then
+      if [[ -s "$CAMOFOX_CLOSURE_FILE" ]]; then
+        ok "camofox lib closure ($(tr ':' '\n' < "$CAMOFOX_CLOSURE_FILE" | grep -c .) lib dirs)"
+      else
+        warn "camofox lib closure missing/empty ($CAMOFOX_CLOSURE_FILE) — Firefox cannot start; run: bash install.sh --camofox"
+        wfail=1
+      fi
+    elif ldconfig -p 2>/dev/null | grep -q 'libgtk-3.so.0'; then
+      ok "camofox lib closure: system GTK (Debian, no closure needed)"
     else
-      warn "camofox lib closure missing/empty ($CAMOFOX_CLOSURE_FILE) — Firefox cannot start; run: bash install.sh --camofox"
+      warn "camofox lib closure: libgtk-3.so.0 not resolvable — install gtk3 (apt install libgtk-3-0)"
       wfail=1
     fi
     if [[ -s "$CAMOFOX_ENV_SNIPPET" ]]; then
@@ -249,13 +260,23 @@ doctor() {
     fi
     # State dir: $HOME is wiped on recreate, so a profile/cookie jar left at the
     # package default (~/.camofox) silently loses the login. Gate on the pins.
-    if [[ "${CAMOFOX_PROFILE_DIR:-}" == "$WORKSPACE"/* || "${CAMOFOX_PROFILE_DIR:-}" == "$REPL_HOME"/* ]]; then
-      ok "camofox state dir: ${CAMOFOX_PROFILE_DIR}"
+    # Replit: $HOME is wiped on recreate — state must be under the workspace.
+    # Debian (muse/ibox): $HOME persists across redeploys (restored from
+    # backup), so the state dir under $XDG_CONFIG_HOME is persistent there.
+    if [[ -n "${REPL_HOME:-}" ]]; then
+      if [[ "${CAMOFOX_PROFILE_DIR:-}" == "$WORKSPACE"/* || "${CAMOFOX_PROFILE_DIR:-}" == "$REPL_HOME"/* ]]; then
+        ok "camofox state dir: ${CAMOFOX_PROFILE_DIR}"
+      elif [[ -n "${CAMOFOX_PROFILE_DIR:-}" ]]; then
+        warn "camofox state dir is OUTSIDE the persistent workspace (${CAMOFOX_PROFILE_DIR}) — profiles/cookies die on recreate; run: bash install.sh --fix"
+        wfail=1
+      else
+        warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox (wiped on recreate); run: bash install.sh --fix"
+        wfail=1
+      fi
     elif [[ -n "${CAMOFOX_PROFILE_DIR:-}" ]]; then
-      warn "camofox state dir is OUTSIDE the persistent workspace (${CAMOFOX_PROFILE_DIR}) — profiles/cookies die on recreate; run: bash install.sh --fix"
-      wfail=1
+      ok "camofox state dir: ${CAMOFOX_PROFILE_DIR} (persistent on this box)"
     else
-      warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox (wiped on recreate); run: bash install.sh --fix"
+      warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox; run: bash install.sh --fix"
       wfail=1
     fi
     # Legacy state still sitting at the volatile $HOME default: only a problem when

@@ -147,6 +147,7 @@ while [[ $# -gt 0 ]]; do
     -j|--java) INSTALL_JAVA=true; SELECTED=1; shift ;;
     -at|--android-tools) INSTALL_ANDROID=true; SELECTED=1; shift ;;
     -m|--moli) INSTALL_MOLI=true; SELECTED=1; shift ;;
+    -cx|--camofox) INSTALL_CAMOFOX=true; SELECTED=1; shift ;;
     --tour-venv) INSTALL_TOUR_VENV=true; SELECTED=1; shift ;;
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
@@ -181,6 +182,7 @@ source "$_COMMON_DIR/versions.sh"  # shared pins (one source of truth for repl +
 source "$_SETUP_DIR/common.sh"  # muse-only env/paths/wiring (not loaded under repl)
 source "$_COMMON_DIR/bin.sh"
 source "$_COMMON_DIR/rc.sh"  # writers only under muse (replit writers early-return)
+source "$_COMMON_DIR/fix.sh"  # _parse_shell_init (the doctor's hermes shell_init check needs it; repl sources it too)
 source "$_COMMON_DIR/doctor.sh"
 source "$_TOOLS_DIR/uv.sh"
 source "$_TOOLS_DIR/node.sh"
@@ -212,6 +214,7 @@ ANDROID_HOME="${ANDROID_HOME:-$SDK}"
 source "$_TOOLS_DIR/java.sh"  # install_java (Temurin JDK, JAVA_MAJOR)
 source "$_TOOLS_DIR/android.sh"  # install_android_tools (needs java.sh + $WORKSPACE + $SDK)
 source "$_TOOLS_DIR/moli.sh"  # install_moli (Moli headless browser, $MOLI_VERSION)
+source "$_TOOLS_DIR/camofox.sh"  # install_camofox (Camofox headless browser, $CAMOFOX_VERSION; also defines CAMOUFOX_INSTALL_DIR for the doctor)
 SETUP_LIB_DIR="$_TOOLS_DIR"
 # Tor browser lane (dual-profile module — core.sh helpers only, so it loads
 # here too). Sourced unconditionally; --tor calls install_tor.

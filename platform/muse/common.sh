@@ -196,6 +196,7 @@ INSTALL_PODMAN="${INSTALL_PODMAN:-false}"
 INSTALL_JAVA="${INSTALL_JAVA:-false}"
 INSTALL_ANDROID="${INSTALL_ANDROID:-false}"
 INSTALL_MOLI="${INSTALL_MOLI:-false}"
+INSTALL_CAMOFOX="${INSTALL_CAMOFOX:-false}"
 INSTALL_TOUR_VENV="${INSTALL_TOUR_VENV:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
 TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (one lane per VM; muse/ibox only)
@@ -318,6 +319,7 @@ any_tool_requested() {
   [[ "${INSTALL_JAVA:-false}" == true ]] && return 0
   [[ "${INSTALL_ANDROID:-false}" == true ]] && return 0
   [[ "${INSTALL_MOLI:-false}" == true ]] && return 0
+  [[ "${INSTALL_CAMOFOX:-false}" == true ]] && return 0
   [[ "${INSTALL_TOUR_VENV:-false}" == true ]] && return 0
   [[ "${DOCTOR:-false}" == true ]] && return 0
   return 1
@@ -328,7 +330,7 @@ muse_main() {
     INSTALL_NODE=true; INSTALL_OPENCODE=true; INSTALL_OLLAMA=true; INSTALL_CLAUDE=true
     INSTALL_HERMES=true; INSTALL_RCLONE=true; INSTALL_QBT=true
     INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_7Z=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
-    INSTALL_SSHX=true; INSTALL_JAVA=true; INSTALL_ANDROID=true; INSTALL_MOLI=true; INSTALL_TOUR_VENV=true
+    INSTALL_SSHX=true; INSTALL_JAVA=true; INSTALL_ANDROID=true; INSTALL_MOLI=true; INSTALL_CAMOFOX=true; INSTALL_TOUR_VENV=true
   fi
   local _any_install=false
   [[ "${INSTALL_NODE:-false}" == true ]] && _any_install=true
@@ -347,6 +349,7 @@ muse_main() {
   [[ "${INSTALL_JAVA:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_ANDROID:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_MOLI:-false}" == true ]] && _any_install=true
+  [[ "${INSTALL_CAMOFOX:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_TOUR_VENV:-false}" == true ]] && _any_install=true
 
   # Always (re)wire the shell environment on exit — even if an install step
@@ -376,6 +379,7 @@ muse_main() {
   $INSTALL_JAVA     && run_install_step java               install_java
   $INSTALL_ANDROID && run_install_step android-tools      install_android_tools
   $INSTALL_MOLI     && run_install_step moli               install_moli
+  $INSTALL_CAMOFOX  && run_install_step camofox            install_camofox
   $INSTALL_TOUR_VENV && run_install_step tour-venv         install_tour_venv
 
   # Fold in wiring registered inside the installers' subshells (spill file).

@@ -3,6 +3,23 @@
 # Doctor (no-install self-check) ──────────────────────────────────────────────
 doctor() {
   step "Environment doctor"
+  # Profile-specific vars the doctor reads: default them here so a missing
+  # definition in one profile cannot kill the run under set -u. The doctor
+  # is shared across muse/repl/ibox, but REPL_HOME / REPLIT_* exist only
+  # on repl and several CAMOUFOX_* / HERMES_* vars only where their tool
+  # file was sourced. A missing var must read as "not configured", never
+  # as a crash (the Camofox + REPL_HOME unbound-variable deaths on muse).
+  : "${REPL_HOME:=}"
+  : "${REPLIT_MODE:=false}"
+  : "${REPLIT_BASHRC_FILE:=}"
+  : "${REPLIT_BASHRC:=}"
+  : "${CAMOUFOX_PLAYWRIGHT_MAX:=}"
+  : "${CAMOFOX_ENV_SNIPPET:=}"
+  : "${CAMOFOX_CLOSURE_FILE:=}"
+  : "${CAMOFOX_PROFILE_DIR:=}"
+  : "${NODE_DIR:=}"
+  : "${HERMES_LAUNCHER_DIR:=}"
+  : "${WORKSPACE:=$HOME/workspace}"
   local fail=0 wfail=0
   local name cmd ver
 
@@ -70,6 +87,17 @@ doctor() {
     warn "tailscale: TS_SOCKET/TS_DATA_DIR export missing from the rc block — run 'bash install.sh --fix'"
   fi
   check_tool "sshx" "$XDG_BIN_HOME/sshx"
+  # OpenSSH lane (:6800, the fleet standard). Warn-only: the lane is
+  # opt-in, so a box without it must not fail its doctor run. When it
+  # IS listening, the banner proves the daemon is up (pubkey login is
+  # verified separately by the --verify probe / manual ssh).
+  local _ssh_banner
+  _ssh_banner="$(timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/6800; IFS= read -r -t 1 l <&3; printf "%s" "$l"' 2>/dev/null || true)"
+  if [[ -n "$_ssh_banner" ]]; then
+    ok "OpenSSH :6800: listening ($_ssh_banner)"
+  else
+    warn "OpenSSH :6800: not listening — start it: bash install.sh --machine muse --start-sshd (muse) / --openssh (ibox)"
+  fi
   # Moli takes the --version FLAG (its `version` is not a subcommand).
   check_tool "Moli" "$XDG_BIN_HOME/moli" --version
   # Tor takes the --version FLAG; the launcher shim sets the bundled lib
@@ -108,11 +136,15 @@ doctor() {
     warn "dotreplit writer: no python3 on PATH — .replit edits will fail; install python3"
   fi
   # Camofox: the npm binary on PATH + engine presence.
+  # CAMOUFOX_INSTALL_DIR defaults to the cache dir; guard it so the
+  # doctor never dies on an unbound variable under set -u when a profile
+  # forgot to source camofox.sh (muse did, before it was wired).
+  local _camofox_dir="${CAMOUFOX_INSTALL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/camoufox}"
   if command -v camofox-browser >/dev/null 2>&1; then
-    if [[ -f "$CAMOUFOX_INSTALL_DIR/version.json" ]]; then
-      ok "Camofox: camofox-browser + engine ($(cat "$CAMOUFOX_INSTALL_DIR/version.json" 2>/dev/null))"
+    if [[ -f "$_camofox_dir/version.json" ]]; then
+      ok "Camofox: camofox-browser + engine ($(cat "$_camofox_dir/version.json" 2>/dev/null))"
     else
-      warn "camofox-browser present but engine missing in $CAMOUFOX_INSTALL_DIR — run: bash install.sh --camofox"
+      warn "camofox-browser present but engine missing in $_camofox_dir — run: bash install.sh --camofox"
       fail=1
     fi
   else

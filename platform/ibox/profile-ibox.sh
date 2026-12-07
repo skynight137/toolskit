@@ -306,13 +306,23 @@ phase_ts() {
 
 phase_node() {
   step "Node.js (detect-and-reuse)"
+  # The reuse test is the MAJOR, not mere presence: the toolskit uses
+  # Node latest (NODE_MAJOR=$NODE_MAJOR) and a box whose only node is
+  # the image's system node (v22 on the ibox image) must get the managed
+  # v$NODE_MAJOR install, not a "system node present" pass.
   if command -v node >/dev/null 2>&1; then
-    ok "system node present: $(node --version) ($(command -v node))"
-    return 0
+    local _have_major
+    _have_major="$(node --version 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)"
+    if [[ "$_have_major" == "$NODE_MAJOR" ]]; then
+      ok "node already installed: $(node --version) ($(command -v node))"
+      return 0
+    fi
+    step "node v${_have_major:-unknown} present, want major $NODE_MAJOR — managed install"
   fi
-  step "no system node — managed install (NODE_MAJOR=$NODE_MAJOR)"
+  # install_node already reports the managed version from $NODE_DIR/bin/node;
+  # do not re-probe via `node --version` here — PATH may still resolve the
+  # old system node until the shell is reloaded.
   install_node
-  ok "node installed: $(node --version)"
 }
 
 phase_uv() {

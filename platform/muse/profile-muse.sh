@@ -144,14 +144,13 @@ while [[ $# -gt 0 ]]; do
     -ts|--tailscale) INSTALL_TAILSCALE=true; SELECTED=1; shift ;;
     -sx|--sshx) INSTALL_SSHX=true; SELECTED=1; shift ;;
     -pd|--podman) INSTALL_PODMAN=true; SELECTED=1; shift ;;
+    -j|--java) INSTALL_JAVA=true; SELECTED=1; shift ;;
+    --tour-venv) INSTALL_TOUR_VENV=true; SELECTED=1; shift ;;
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
     --connect) DO_CONNECT=1; SELECTED=1; shift ;;
     --ssh) TS_SSH=true; SELECTED=1; shift ;;
-    # -j is java on the repl parser (rc.sh) — one arg, one meaning.
-    # Connect here is --connect only; -j dies loudly instead of connecting.
-    -j) echo "-j is java; connect is --connect" >&2; exit 2 ;;
     --menu) DO_MENU=1; shift ;;
     --start-sshd) DO_START_SSHD=1; SELECTED=1; shift ;;
     --start-ts) DO_START_TS=1; SELECTED=1; shift ;;

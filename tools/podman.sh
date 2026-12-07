@@ -210,6 +210,17 @@ install_podman() {
     ok "static podman installed: $($podman_bin --version 2>/dev/null)"
   fi
 
+  # 1b. Rootless podman needs newuidmap/newgidmap (the uidmap package)
+  # for user namespaces with multiple IDs — without it `podman info`
+  # dies 'newuidmap: executable file not found in $PATH'. Debian-only
+  # (apt); on muse-hop it is already a system package, on repl there
+  # is no apt.
+  if ! command -v newuidmap >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    echo "  installing uidmap (newuidmap/newgidmap for rootless podman)..."
+    ${SUDO:-} apt-get install -y -qq uidmap \
+      || warn "uidmap install failed — rootless podman will need newuidmap"
+  fi
+
   # 2. containers.conf (conmon + netavark from the bundle).
   podman_write_containers_conf
 

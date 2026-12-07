@@ -56,9 +56,12 @@ install_hermes() {
     echo "  reusing Replit Chromium for Hermes browser tools: $chrome"
   fi
 
-  local hermes_home="$WORKSPACE"
-  if [[ "$REPLIT_MODE" != true ]]; then
-    hermes_home="$HOME"
+  # repl mode: HOME=$WORKSPACE (the read-only/ephemeral Replit $HOME
+  # would fail the write anyway); otherwise HOME=$HOME. WORKSPACE is
+  # repl-only, so default to $HOME when it is unset (muse/ibox).
+  local hermes_home="$HOME"
+  if [[ "$REPLIT_MODE" == true ]]; then
+    hermes_home="${WORKSPACE:-$HOME}"
   fi
   # muse-hop egress stalls on parallel uv downloads (uv default ~50
   # concurrent CONNECTs time out; proven 2026-11-19: serial uv sync

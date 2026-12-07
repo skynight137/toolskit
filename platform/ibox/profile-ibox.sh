@@ -47,6 +47,27 @@
 #   --moli               install Moli headless browser (pinned $MOLI_VERSION; detect-and-reuse)
 #   --lightpanda         install Lightpanda headless browser + tour venv (pinned $LIGHTPANDA_VERSION; detect-and-reuse)
 #   --tor                install Tor expert bundle + drivers (pinned $TOR_BROWSER_VERSION / tor $TOR_VERSION; detect-and-reuse)
+#
+# Deliberately NOT wired on ibox (step 3 review, 2026-12-07):
+#   android    hard $WORKSPACE dependency (disk check + local.properties;
+#              repl-workspace concept, undefined on ibox) and ~5 GB SDK
+#              footprint on a 20 GB box; no Android need on ibox. The
+#              JDK alone is --java.
+#   podman     muse-hop design (keeper exists to survive muse-hop
+#              redeploys where /etc is wiped; watcher hook is muse-only;
+#              crun wrapper logs to $HOME/workspace/logs); no container
+#              workload planned on ibox, and /etc persistence across a
+#              real ibox stop/start is still unproven.
+#   zsh        Nix-only installer (nix profile install nixpkgs#zsh);
+#              no Nix on ibox, and the .zshrc hardcodes repl paths.
+#              An apt-based zsh lane would be a new installer, not a port.
+#   camofox    repl/Nix-native (Nix store lib closure, replit.nix cold
+#              store, nix-env); porting it is a redesign, not wiring.
+#   llm-wiki   service deprecated upstream (removed 2026-12-01); its
+#              noVNC UI listens on :6800, colliding with the toolkit
+#              OpenSSH lane; it is a running service, not a binary install.
+#   bin/root   shared modules (platform/_common/), not tools — already
+#              sourced where needed; nothing to wire.
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)

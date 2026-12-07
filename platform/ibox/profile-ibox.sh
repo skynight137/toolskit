@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -37,6 +37,7 @@
 #   --ffmpeg             install FFmpeg static GPL build (pinned $FFMPEG_VERSION; detect-and-reuse)
 #   --cloudflared        install cloudflared tunnel client (pinned $CLOUDFLARED_VERSION; detect-and-reuse)
 #   --sshx               install sshx collaborative terminal (versionless upstream tarball; presence check)
+#   --aria2c             install aria2c static binary (pinned $ARIA2_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -135,6 +136,7 @@ source "$_TOOLS_DIR/rclone.sh"    # install_rclone
 source "$_TOOLS_DIR/ffmpeg.sh"    # install_ffmpeg
 source "$_TOOLS_DIR/cloudflared.sh"  # install_cloudflared
 source "$_TOOLS_DIR/sshx.sh"        # install_sshx
+source "$_TOOLS_DIR/aria2c.sh"      # install_aria2
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -144,7 +146,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -160,6 +162,7 @@ while [[ $# -gt 0 ]]; do
     --ffmpeg)      DO_FFMPEG=1; SELECTED=1; shift ;;
     --cloudflared) DO_CLOUDFLARED=1; SELECTED=1; shift ;;
     --sshx)        DO_SSHX=1; SELECTED=1; shift ;;
+    --aria2c)      DO_ARIA2C=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -172,7 +175,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -314,6 +317,27 @@ phase_sshx() {
     return 0
   fi
   install_sshx
+}
+
+phase_aria2c() {
+  step "aria2c (detect-and-reuse)"
+  if command -v aria2c >/dev/null 2>&1; then
+    local _have
+    _have="$(aria2c --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    if [[ "$_have" == "$ARIA2_VERSION" ]]; then
+      ok "aria2c already installed: aria2c $_have"
+      return 0
+    fi
+    step "aria2c ${_have:-unknown} present, pinned is $ARIA2_VERSION — reinstalling"
+  fi
+  # install_aria2 needs unzip; the phase_apt prerequisites do not
+  # cover it, so install it here like the rclone phase does.
+  if ! command -v unzip >/dev/null 2>&1; then
+    step "unzip missing — installing (aria2c prerequisite)"
+    $SUDO apt-get update -qq || warn "apt-get update failed (continuing)"
+    $SUDO apt-get install -y -qq unzip || die "unzip install failed"
+  fi
+  install_aria2
 }
 
 phase_fmjs() {
@@ -533,6 +557,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_FFMPEG -eq 1 ]] && phase_ffmpeg
 [[ $DO_CLOUDFLARED -eq 1 ]] && phase_cloudflared
 [[ $DO_SSHX -eq 1 ]] && phase_sshx
+[[ $DO_ARIA2C -eq 1 ]] && phase_aria2c
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

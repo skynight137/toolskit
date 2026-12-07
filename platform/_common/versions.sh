@@ -4,7 +4,7 @@
 # A pin moves here, never in a profile or a lane.
 
 # Version / URL config ──────────────────────────────────────────────────────
-JAVA_MAJOR="${JAVA_MAJOR:-24}"
+JAVA_MAJOR="${JAVA_MAJOR:-25}"
 NODE_MAJOR="26"
 ANDROID_PLATFORM="android-37.0"
 ANDROID_BUILD_TOOLS="37.0.0"

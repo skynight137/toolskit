@@ -196,6 +196,15 @@ source "$_TOOLS_DIR/tailscale.sh"
 source "$_TOOLS_DIR/sshx.sh"
 source "$_TOOLS_DIR/podman.sh"
 source "$_TOOLS_DIR/tour-venv.sh"  # install_tour_venv (tour-owned Playwright venv)
+# JAVA_HOME guard (same as the ibox profile): install_java replaces its
+# JDK home wholesale (rm -rf), so a preset pointing outside the managed
+# tree (e.g. a system JDK) must never be inherited. Keep a preset only
+# when it already points inside $HOME; otherwise force the toolkit home.
+case "${JAVA_HOME:-}" in
+  "$HOME"/*) ;;
+  *) JAVA_HOME="$XDG_DATA_HOME/java" ;;
+esac
+source "$_TOOLS_DIR/java.sh"  # install_java (Temurin JDK, JAVA_MAJOR)
 SETUP_LIB_DIR="$_TOOLS_DIR"
 # Tor browser lane (dual-profile module — core.sh helpers only, so it loads
 # here too). Sourced unconditionally; --tor calls install_tor.

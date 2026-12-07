@@ -193,6 +193,8 @@ INSTALL_CLOUDFLARED="${INSTALL_CLOUDFLARED:-false}"
 INSTALL_TAILSCALE="${INSTALL_TAILSCALE:-false}"
 INSTALL_SSHX="${INSTALL_SSHX:-false}"
 INSTALL_PODMAN="${INSTALL_PODMAN:-false}"
+INSTALL_JAVA="${INSTALL_JAVA:-false}"
+INSTALL_TOUR_VENV="${INSTALL_TOUR_VENV:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
 TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (one lane per VM; muse/ibox only)
 DOCTOR="${DOCTOR:-false}"
@@ -320,7 +322,7 @@ muse_main() {
     INSTALL_NODE=true; INSTALL_OPENCODE=true; INSTALL_OLLAMA=true; INSTALL_CLAUDE=true
     INSTALL_HERMES=true; INSTALL_RCLONE=true; INSTALL_QBT=true
     INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_7Z=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
-    INSTALL_SSHX=true
+    INSTALL_SSHX=true; INSTALL_JAVA=true; INSTALL_TOUR_VENV=true
   fi
   local _any_install=false
   [[ "${INSTALL_NODE:-false}" == true ]] && _any_install=true
@@ -336,6 +338,8 @@ muse_main() {
   [[ "${INSTALL_CLOUDFLARED:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_TAILSCALE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_SSHX:-false}" == true ]] && _any_install=true
+  [[ "${INSTALL_JAVA:-false}" == true ]] && _any_install=true
+  [[ "${INSTALL_TOUR_VENV:-false}" == true ]] && _any_install=true
 
   # Always (re)wire the shell environment on exit — even if an install step
   # fails, the toolchain portions that succeeded remain usable in new shells.
@@ -361,6 +365,8 @@ muse_main() {
   $INSTALL_TAILSCALE && run_install_step tailscale         install_tailscale
   $INSTALL_SSHX     && run_install_step sshx               install_sshx
   $INSTALL_PODMAN   && run_install_step podman             install_podman
+  $INSTALL_JAVA     && run_install_step java               install_java
+  $INSTALL_TOUR_VENV && run_install_step tour-venv         install_tour_venv
 
   # Fold in wiring registered inside the installers' subshells (spill file).
   load_wiring_spill

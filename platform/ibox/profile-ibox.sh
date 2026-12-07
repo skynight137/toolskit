@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -35,6 +35,7 @@
 #   --7z                 install 7-Zip (pinned $SEVENZ_VERSION; detect-and-reuse)
 #   --rclone             install rclone (pinned $RCLONE_VERSION; detect-and-reuse)
 #   --ffmpeg             install FFmpeg static GPL build (pinned $FFMPEG_VERSION; detect-and-reuse)
+#   --cloudflared        install cloudflared tunnel client (pinned $CLOUDFLARED_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -131,6 +132,7 @@ source "$_TOOLS_DIR/uv.sh"        # install_uv
 source "$_TOOLS_DIR/7z.sh"        # install_7z
 source "$_TOOLS_DIR/rclone.sh"    # install_rclone
 source "$_TOOLS_DIR/ffmpeg.sh"    # install_ffmpeg
+source "$_TOOLS_DIR/cloudflared.sh"  # install_cloudflared
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -140,7 +142,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -154,6 +156,7 @@ while [[ $# -gt 0 ]]; do
     --7z)          DO_7Z=1; SELECTED=1; shift ;;
     --rclone)      DO_RCLONE=1; SELECTED=1; shift ;;
     --ffmpeg)      DO_FFMPEG=1; SELECTED=1; shift ;;
+    --cloudflared) DO_CLOUDFLARED=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -166,7 +169,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -283,6 +286,20 @@ phase_ffmpeg() {
     step "ffmpeg ${_have:-unknown} present, pinned is $FFMPEG_VERSION — reinstalling"
   fi
   install_ffmpeg
+}
+
+phase_cloudflared() {
+  step "cloudflared (detect-and-reuse)"
+  if command -v cloudflared >/dev/null 2>&1; then
+    local _have
+    _have="$(cloudflared --version 2>/dev/null | head -1 | grep -oE '[0-9]{4}\.[0-9]+\.[0-9]+' | head -1 || true)"
+    if [[ "$_have" == "$CLOUDFLARED_VERSION" ]]; then
+      ok "cloudflared already installed: cloudflared $_have"
+      return 0
+    fi
+    step "cloudflared ${_have:-unknown} present, pinned is $CLOUDFLARED_VERSION — reinstalling"
+  fi
+  install_cloudflared
 }
 
 phase_fmjs() {
@@ -500,6 +517,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_7Z -eq 1 ]] && phase_7z
 [[ $DO_RCLONE -eq 1 ]] && phase_rclone
 [[ $DO_FFMPEG -eq 1 ]] && phase_ffmpeg
+[[ $DO_CLOUDFLARED -eq 1 ]] && phase_cloudflared
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

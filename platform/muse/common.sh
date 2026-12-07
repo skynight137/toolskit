@@ -38,7 +38,6 @@ if [[ -r /etc/ssl/certs/ca-certificates.crt ]]; then
   _TLS_ENV_VARS=(SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE GIT_SSL_CAINFO AWS_CA_BUNDLE)
 fi
 
-ORI_CONFIG_DIR="${ORI_CONFIG_DIR:-$XDG_CONFIG_HOME/ori}"
 CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$XDG_CONFIG_HOME/claude}"
 OPENCODE_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}"
 
@@ -74,7 +73,7 @@ TS_HOSTNAME="${TS_HOSTNAME:-}"
 # uses the values directly (no re-exporting inline in install functions).
 export NODE_DIR \
        OPENCODE_CONFIG_DIR \
-       CLAUDE_CONFIG_DIR ORI_CONFIG_DIR \
+       CLAUDE_CONFIG_DIR \
        HERMES_HOME HERMES_MANAGED_DIR OLLAMA_INSTALL_DIR OLLAMA_MODELS
 
 # Make binaries discoverable for the rest of this script run.
@@ -166,7 +165,6 @@ seed_tool_wiring(){
   wire_tool ollama OLLAMA_INSTALL_DIR OLLAMA_MODELS -- "$XDG_BIN_HOME"
   wire_tool claude CLAUDE_CONFIG_DIR -- "$XDG_BIN_HOME"
   wire_tool hermes HERMES_HOME HERMES_MANAGED_DIR -- "$HERMES_LAUNCHER_DIR"
-  wire_tool ori ORI_CONFIG_DIR -- "$XDG_BIN_HOME"
   wire_tool rclone -- "$XDG_BIN_HOME"
   wire_tool qbt -- "$XDG_BIN_HOME"
   wire_tool aria2 -- "$XDG_BIN_HOME"
@@ -186,7 +184,6 @@ INSTALL_OPENCODE="${INSTALL_OPENCODE:-false}"
 INSTALL_OLLAMA="${INSTALL_OLLAMA:-false}"
 INSTALL_CLAUDE="${INSTALL_CLAUDE:-false}"
 INSTALL_HERMES="${INSTALL_HERMES:-false}"
-INSTALL_ORI="${INSTALL_ORI:-false}"
 INSTALL_RCLONE="${INSTALL_RCLONE:-false}"
 INSTALL_QBT="${INSTALL_QBT:-false}"
 INSTALL_ARIA2="${INSTALL_ARIA2:-false}"
@@ -308,7 +305,6 @@ any_tool_requested() {
   [[ "${INSTALL_OLLAMA:-false}" == true ]] && return 0
   [[ "${INSTALL_CLAUDE:-false}" == true ]] && return 0
   [[ "${INSTALL_HERMES:-false}" == true ]] && return 0
-  [[ "${INSTALL_ORI:-false}" == true ]] && return 0
   [[ "${INSTALL_RCLONE:-false}" == true ]] && return 0
   [[ "${INSTALL_QBT:-false}" == true ]] && return 0
   [[ "${INSTALL_ARIA2:-false}" == true ]] && return 0
@@ -326,7 +322,7 @@ any_tool_requested() {
 muse_main() {
   if [[ "${INSTALL_ALL:-false}" == true ]]; then
     INSTALL_NODE=true; INSTALL_OPENCODE=true; INSTALL_OLLAMA=true; INSTALL_CLAUDE=true
-    INSTALL_HERMES=true; INSTALL_ORI=true; INSTALL_RCLONE=true; INSTALL_QBT=true
+    INSTALL_HERMES=true; INSTALL_RCLONE=true; INSTALL_QBT=true
     INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_7Z=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
     INSTALL_SSHX=true
   fi
@@ -336,7 +332,6 @@ muse_main() {
   [[ "${INSTALL_OLLAMA:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_CLAUDE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_HERMES:-false}" == true ]] && _any_install=true
-  [[ "${INSTALL_ORI:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_RCLONE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_QBT:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_ARIA2:-false}" == true ]] && _any_install=true
@@ -361,7 +356,6 @@ muse_main() {
   $INSTALL_OLLAMA   && run_install_step ollama             install_ollama
   $INSTALL_CLAUDE   && run_install_step claude             install_claude
   $INSTALL_HERMES   && run_install_step hermes             install_hermes
-  $INSTALL_ORI      && run_install_step ori                install_ori
   $INSTALL_RCLONE   && run_install_step rclone             install_rclone
   $INSTALL_QBT      && run_install_step qbt                install_qbt
   $INSTALL_ARIA2    && run_install_step aria2              install_aria2

@@ -25,10 +25,6 @@ OPENCODE_REPO="anomalyco/opencode"
 OPENCODE_VERSION="1.19.6"
 CLAUDE_RELEASE_BASE="https://downloads.claude.ai/claude-code-releases"
 CLAUDE_VERSION="2.1.332"
-# ORI tags its CLI releases cli-<version>-<commit>; the tag is the
-# release path segment, so ORI_VERSION carries the whole tag.
-ORI_VERSION="cli-0.17.5-acfcfe1"
-ORI_RELEASE_BASE="https://github.com/OpenRouterLabs/ori-releases/releases/download"
 
 # Download / media tools (direct binaries — no curl|bash, no installers)
 # rclone: pinned release on downloads.rclone.org (the canonical

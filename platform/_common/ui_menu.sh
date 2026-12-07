@@ -242,7 +242,6 @@ _menu_apply() {
       ollama)   INSTALL_OLLAMA=true ;;
       claude)   INSTALL_CLAUDE=true ;;
       hermes)   INSTALL_HERMES=true ;;
-      ori)      INSTALL_ORI=true ;;
       camofox)  INSTALL_CAMOFOX=true ;;
       lightpanda) INSTALL_LIGHTPANDA=true ;;
       moli) INSTALL_MOLI=true ;;

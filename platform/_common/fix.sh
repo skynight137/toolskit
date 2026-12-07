@@ -72,9 +72,6 @@ fix_derive_wiring() {
     record_tool_env_vars ZDOTDIR
     record_tool_path_dirs "$XDG_BIN_HOME"
   fi
-  if [[ -x "$XDG_BIN_HOME/ori" ]]; then
-    record_tool_env_vars ORI_CONFIG_DIR; record_tool_path_dirs "$XDG_BIN_HOME"
-  fi
   # Camofox: the npm binary is the marker (installed globally, on PATH).
   if [[ -x "$XDG_BIN_HOME/camofox-browser" || -x "$NODE_DIR/bin/camofox-browser" ]]; then
     record_tool_env_vars CAMOUFOX_INSTALL_DIR; record_tool_path_dirs "$XDG_BIN_HOME"

@@ -32,7 +32,6 @@ Options:
                         ordinary tool vars/PATH dirs, not a second rc block).
                         Its \$HERMES_HOME/tools/* dirs stay OFF the user PATH, so
                         a user's `npm i -g` cannot land in Hermes' prefix.
-  -ori, --openrouterai  Install ORI coding tool (direct SHA256-verified binary into XDG_BIN_HOME)
   -r, --rclone              Install rclone (static binary from downloads.rclone.org into XDG_BIN_HOME)
   -q, --qbt                 Install qBittorrent-nox (static binary from GitHub releases)
   -a2, --aria2              Install aria2c (static musl binary from GitHub releases)
@@ -170,7 +169,6 @@ parse_args() {
       -ol|--ollama)              INSTALL_OLLAMA=true ;;
       -cl|--claude)              INSTALL_CLAUDE=true ;;
       -ha|--hermes)              INSTALL_HERMES=true; INSTALL_UV=true ;;
-      -ori|--openrouterai)       INSTALL_ORI=true ;;
       -r|--rclone)               INSTALL_RCLONE=true ;;
       -q|--qbt)                  INSTALL_QBT=true ;;
       -a2|--aria2)               INSTALL_ARIA2=true ;;
@@ -237,7 +235,7 @@ parse_args() {
   # with ONLY that flag fall through to INSTALL_ALL (= installs everything).
   if ! $CLEAN && ! $INSTALL_ANDROID && ! $INSTALL_JAVA && ! $INSTALL_NODE && ! $INSTALL_UV \
      && ! $INSTALL_ZSH && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
-     && ! $INSTALL_HERMES && ! $INSTALL_ORI && ! $INSTALL_RCLONE \
+     && ! $INSTALL_HERMES && ! $INSTALL_RCLONE \
      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
      && ! $INSTALL_CAMOFOX && ! $INSTALL_CLOUDFLARED \
      && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT \
@@ -256,7 +254,6 @@ parse_args() {
     INSTALL_OLLAMA=true
     INSTALL_CLAUDE=true
     INSTALL_HERMES=true
-    INSTALL_ORI=true
     INSTALL_RCLONE=true
     INSTALL_QBT=true
     INSTALL_ARIA2=true

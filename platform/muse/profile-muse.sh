@@ -135,7 +135,6 @@ while [[ $# -gt 0 ]]; do
     -cl|--claude) INSTALL_CLAUDE=true; SELECTED=1; shift ;;
     -ha|--hermes) INSTALL_HERMES=true; INSTALL_UV=true; SELECTED=1; shift ;;
     --uv) INSTALL_UV=true; SELECTED=1; shift ;;
-    -ori|--openrouterai) INSTALL_ORI=true; SELECTED=1; shift ;;
     -r|--rclone) INSTALL_RCLONE=true; SELECTED=1; shift ;;
     -q|--qbt) INSTALL_QBT=true; SELECTED=1; shift ;;
     -a2|--aria2) INSTALL_ARIA2=true; SELECTED=1; shift ;;
@@ -188,7 +187,6 @@ source "$_TOOLS_DIR/opencode.sh"
 source "$_TOOLS_DIR/ollama.sh"
 source "$_TOOLS_DIR/claude.sh"
 source "$_TOOLS_DIR/hermes.sh"
-source "$_TOOLS_DIR/ori.sh"
 source "$_TOOLS_DIR/rclone.sh"
 source "$_TOOLS_DIR/qbittorrent.sh"
 source "$_TOOLS_DIR/aria2c.sh"

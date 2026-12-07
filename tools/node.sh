@@ -8,7 +8,7 @@ install_node() {
   # wget is not on every box (the Ubuntu-based Replit container ships curl only)
   need_cmd curl
   # Platform/arch in nodejs.org naming — the sibling lanes in this file
-  # (OpenCode, Claude, ORI) all map uname explicitly; this lane used to
+  # (OpenCode, Claude) all map uname explicitly; this lane used to
   # hardcode linux-x64, so on macOS it staged an ELF binary that could
   # not load (caught by the probe below, and by the CI macOS leg).
   local os arch

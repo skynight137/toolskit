@@ -40,7 +40,7 @@ main() {
     if ! $CLEAN \
       && ! $INSTALL_ANDROID && ! $INSTALL_JAVA && ! $INSTALL_NODE && ! $INSTALL_UV \
       && ! $INSTALL_ZSH && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
-      && ! $INSTALL_HERMES && ! $INSTALL_ORI && ! $INSTALL_RCLONE \
+      && ! $INSTALL_HERMES && ! $INSTALL_RCLONE \
       && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
       && ! $INSTALL_CAMOFOX && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI \
       && ! $INSTALL_TOR \
@@ -121,7 +121,6 @@ main() {
   $INSTALL_OLLAMA   && run_install_step ollama             install_ollama
   $INSTALL_CLAUDE   && run_install_step claude             install_claude
   $INSTALL_HERMES   && run_install_step hermes             install_hermes
-  $INSTALL_ORI      && run_install_step ori                install_ori
   $INSTALL_RCLONE   && run_install_step rclone             install_rclone
   $INSTALL_QBT      && run_install_step qbt                install_qbt
   $INSTALL_ARIA2    && run_install_step aria2              install_aria2

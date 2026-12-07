@@ -122,7 +122,6 @@ clean_paths_for() {
     ollama)        echo "$OLLAMA_INSTALL_DIR binaries (MODELS PRESERVED)" ;;
     claude)        echo "$XDG_BIN_HOME/claude" ;;
     hermes)        echo "$HERMES_HOME (backed up via hermes CLI first), hermes launchers, hermes-chromium closure prep" ;;
-    ori)           echo "$XDG_BIN_HOME/ori" ;;
     camofox)       echo "npm package, $CAMOUFOX_INSTALL_DIR engine, closure (server state PRESERVED)" ;;
     lightpanda)    echo "$LIGHTPANDA_BIN binary + tour venv (config + cookie jar PRESERVED)" ;;
     moli)          echo "$MOLI_BIN binary + launcher (config + cookie jar PRESERVED)" ;;
@@ -633,7 +632,7 @@ clean() {
   local _pf=""
   case "$CLEAN_TARGET" in
     ""|all) _pf="" ;;
-    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|ori|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       _pf="$CLEAN_TARGET"; [[ "$_pf" == android-tools ]] && _pf=android; [[ "$_pf" == oc ]] && _pf=opencode ;;
   esac
   if [[ -n "$_pf" ]]; then
@@ -650,7 +649,7 @@ clean() {
   summary="$CLEAN_TARGET"
   hint="bash install.sh --all"
   case "$CLEAN_TARGET" in
-    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|ori|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       hint="bash install.sh --$CLEAN_TARGET"
       ;;
   esac
@@ -702,7 +701,7 @@ clean() {
       clean_llm_wiki
       ok "Full toolchain cleanup complete"
       ;;
-    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|ori|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       # Drop this tool's wiring from the managed blocks FIRST, then remove
       # the binaries + payload. Labels here differ from
       # wire_tool ownership labels: android-tools -> android, oc -> opencode.

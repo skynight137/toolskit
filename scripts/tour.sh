@@ -47,7 +47,7 @@ if [ -x "$LIGHTPANDA_HOME/venv/bin/python" ]; then
 elif command -v python3 >/dev/null 2>&1; then
   PY="$(command -v python3)"
 else
-  echo "tour: no python found — run: bash $D/setup.sh --lightpanda" >&2
+  echo "tour: no python found — run: bash $D/../install.sh --lightpanda" >&2
   exit 1
 fi
 exec "$PY" -u "$D/tour.py" "$@"

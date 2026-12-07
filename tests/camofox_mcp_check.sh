@@ -22,7 +22,7 @@ if [[ -z "$MCP" ]]; then
   MCP="$ROOT/camofox-browser/mcp/server.mjs"
 fi
 
-[[ -f "$MCP" ]] || { echo "FAIL: no camofox-browser-mcp on PATH and none at $MCP — run: bash setup.sh --camofox"; exit 1; }
+[[ -f "$MCP" ]] || { echo "FAIL: no camofox-browser-mcp on PATH and none at $MCP — run: bash install.sh --camofox"; exit 1; }
 command -v node >/dev/null || { echo "FAIL: node not on PATH"; exit 1; }
 
 echo "[check] waiting for camofox REST at $BASE (max ${WAIT}s)"

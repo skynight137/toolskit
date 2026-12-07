@@ -2,9 +2,9 @@
 """tour.py — the unified session keep-alive tour (fleet session keep-alive).
 
 A SHARED ready-to-run script: it lives at the scripts/ root — NOT in
-scripts/setup/ (setup prepares; it never runs things) — and serves
+tools/ or platform/ (setup prepares; it never runs things) — and serves
 both machine kinds, selected by `--machine muse|repl` (env
-TOUR_MACHINE fallback; default auto-detect, mirroring setup.sh:
+TOUR_MACHINE fallback; default auto-detect, mirroring install.sh:
 REPL_HOME set → repl, else muse). The machine picks the defaults that
 differ per VM kind — the XDG base the engine homes resolve under, the
 default cookie-jar location, the default log dir — while every
@@ -130,7 +130,7 @@ source of every var is logged at startup, name + source only):
   TOUR_BROWSER        lightpanda|camofox (fallback for --browser)
   TOUR_MACHINE        muse|repl (fallback for --machine; default
                       auto-detect: REPL_HOME set → repl, else muse —
-                      the same rule setup.sh uses. Like TOUR_BROWSER
+                      the same rule install.sh uses. Like TOUR_BROWSER
                       it is NOT read from the .env file: the file's
                       own location depends on the machine's homes)
   TOUR_COOKIES        cookie jar, browser-export or Playwright format
@@ -249,7 +249,7 @@ def _cli_machine(argv):
 
 
 # ── machine selection ──────────────────────────────────────────────────
-# Mirrors setup.sh exactly: --machine wins, then TOUR_MACHINE from the
+# Mirrors install.sh exactly: --machine wins, then TOUR_MACHINE from the
 # SYSTEM env (not the .env file — the file lives in the machine's
 # engine home, so it cannot choose its own machine), then auto-detect:
 # REPL_HOME set (a Replit workspace) → repl, otherwise muse. The
@@ -372,7 +372,7 @@ class _LightpandaEngine(_Engine):
                   f"{ver.stdout.strip() or '?'})", flush=True)
         else:
             print(f"check: binary MISSING or not executable: {BIN} — "
-                  "run: bash setup.sh --lightpanda", flush=True)
+                  "run: bash install.sh --lightpanda", flush=True)
             rc = 1
         if os.path.exists(JAR):
             try:
@@ -394,7 +394,7 @@ class _LightpandaEngine(_Engine):
             sys.exit(2)
         if not (os.path.isfile(BIN) and os.access(BIN, os.X_OK)):
             log(f"FATAL: lightpanda binary missing at {BIN} — "
-                "run: bash setup.sh --lightpanda", "ERROR")
+                "run: bash install.sh --lightpanda", "ERROR")
             sys.exit(2)
         n = convert_jar()
         return f" cookies={n}"
@@ -763,7 +763,7 @@ class _MoliEngine(_PwEngine):
             print(f"check: moli binary ok: {MOLI_BIN}", flush=True)
         else:
             print(f"check: moli binary MISSING at {MOLI_BIN} — "
-                  "run: bash setup.sh --moli", flush=True)
+                  "run: bash install.sh --moli", flush=True)
             rc = 1
         import importlib.util
         if importlib.util.find_spec("playwright") is not None:
@@ -795,7 +795,7 @@ class _MoliEngine(_PwEngine):
             sys.exit(2)
         if not os.path.exists(MOLI_BIN):
             log(f"FATAL: moli binary missing at {MOLI_BIN} — run: "
-                "bash setup.sh --moli", "ERROR")
+                "bash install.sh --moli", "ERROR")
             sys.exit(2)
         n = len(pw_cookies())
         return f" cookies={n} (injected at first stop)"
@@ -1556,7 +1556,7 @@ async def _pw_launch_moli(engine):
         if not os.path.exists(MOLI_BIN):
             raise RuntimeError(
                 f"moli binary missing at {MOLI_BIN} — run: "
-                "bash setup.sh --moli")
+                "bash install.sh --moli")
         from urllib.parse import urlparse
         port = urlparse(MOLI_CDP_URL).port or 9222
         os.makedirs(engine.HOME, exist_ok=True)
@@ -1831,7 +1831,7 @@ def cf_diagnose_timeout():
                 or "refused" in str(e).lower():
             return (f"[camofox] diagnosis: connection refused on "
                     f"{CF_URL} -> the server is NOT running. Start it: "
-                    f"camofox  (or: bash setup.sh --camofox)")
+                    f"camofox  (or: bash install.sh --camofox)")
         return (f"[camofox] diagnosis: {CF_URL} did not answer /health "
                 f"({e}) -> the server process is alive but its event "
                 f"loop is blocked; restart it (kill the node server, "

@@ -19,7 +19,7 @@ set -u
 : "${SETUP_ROOT:?SETUP_ROOT must name the isolated install root}"
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-setup_sh="$repo_root/scripts/setup.sh"
+setup_sh="$repo_root/install.sh"
 log="${RUNNER_TEMP:-/tmp}/dotreplit-pin.log"
 
 unset XDG_DATA_HOME XDG_BIN_HOME XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME
@@ -29,7 +29,7 @@ printf '[userenv.shared]\nNODE_ENV = "production"\n' > "$SETUP_ROOT/.replit"
 
 pin_count() { grep -c '^REPLIT_BASHRC' "$SETUP_ROOT/.replit" || true; }
 
-echo "== fix run 1: setup.sh --fix (root: $SETUP_ROOT) =="
+echo "== fix run 1: install.sh --fix (root: $SETUP_ROOT) =="
 # A bare root's end-of-run doctor reports every uninstalled tool, so the
 # exit code is not the oracle here — the pin is.
 bash "$setup_sh" --machine repl --fix </dev/null >"$log" 2>&1 || true

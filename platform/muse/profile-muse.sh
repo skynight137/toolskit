@@ -744,7 +744,10 @@ fi
 if [[ $VERIFY -eq 1 ]]; then
   say "verify"
   timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/6800; IFS= read -r -t 1 l <&3; echo "sshd: $l"' 2>/dev/null || echo "sshd: DOWN"
-  NODE_STATUS="$(svc_run "${CLEANENV[@]}" "$BINDIR/tailscale" --socket="$TSDIR/tailscaled.sock" status 2>&1 | head -2)"
+  NODE_STATUS="$(svc_run "${CLEANENV[@]}" "$BINDIR/tailscale" --socket="$TSDIR/tailscaled.sock" status 2>&1 | head -2 || true)"
+  # head -2 closes the pipe early; tailscale then dies on SIGPIPE (exit
+  # 141) and pipefail + set -e used to abort --verify. The || true
+  # swallows that: an empty NODE_STATUS is already handled below.
   [[ -n "$NODE_STATUS" ]] && printf '%s
 ' "$NODE_STATUS" || echo "node: DOWN"
   echo "reverse forwards (probe runs from the peer): bash $SETUP_ENTRY --machine muse --user $SSH_USER --check-reverse"

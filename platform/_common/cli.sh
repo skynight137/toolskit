@@ -171,7 +171,7 @@ main() {
 
  Run directly, no sourcing needed:
    java --version  adb --version  node --version
-   opencode  ollama  claude  hermes  ori
+   opencode  ollama  claude  hermes
    rclone  qbittorrent-nox  aria2c  ffmpeg  ffprobe
    cloudflared  tailscale  sshx
    camofox-browser  lightpanda  moli (version subcommands)
@@ -192,7 +192,7 @@ SUMMARY
 
  Run directly, no sourcing needed:
    java --version  adb --version  node --version
-   opencode  ollama  claude  hermes  ori
+   opencode  ollama  claude  hermes
    rclone  qbittorrent-nox  aria2c  ffmpeg  ffprobe
    cloudflared  tailscale  sshx
    camofox-browser  lightpanda  moli (version subcommands)

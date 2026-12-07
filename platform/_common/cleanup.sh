@@ -279,16 +279,6 @@ clean_hermes() {
   clean_hermes_chromium
 }
 
-clean_ori() {
-  if ! _present "$XDG_BIN_HOME/ori"; then
-    nothing_removed "ORI"; return 0
-  fi
-  step "Removing ORI"
-  # Binary lives directly in XDG_BIN_HOME (single-file smart install).
-  rm -f "$XDG_BIN_HOME/ori"
-  ok "ORI removed"
-}
-
 clean_rclone() {
   if ! _present "$XDG_BIN_HOME/rclone"; then
     nothing_removed "rclone"; return 0
@@ -655,12 +645,10 @@ clean() {
       clean_java
       clean_uv
       clean_node
-      clean_zsh
       clean_opencode
       clean_ollama
       clean_claude
       clean_hermes
-      clean_ori
       clean_rclone
       clean_qbt
       clean_aria2
@@ -674,7 +662,6 @@ clean() {
       clean_moli
       clean_tor
       clean_hermes_chromium
-      clean_llm_wiki
       ok "Full toolchain cleanup complete"
       ;;
     android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
@@ -702,17 +689,14 @@ clean() {
         java)          clean_java ;;
         uv)            clean_uv ;;
         node)          clean_node ;;
-        zsh)           clean_zsh ;;
         oc|opencode)   clean_opencode ;;
         ollama)        clean_ollama ;;
         claude)        clean_claude ;;
         hermes)        clean_hermes ;;
-        ori)           clean_ori ;;
         camofox)       clean_camofox ;;
         lightpanda)    clean_lightpanda ;;
         moli)          clean_moli ;;
         tor)           clean_tor ;;
-        llm-wiki)      clean_llm_wiki ;;
         hermes-chromium) clean_hermes_chromium ;;
         rclone)        clean_rclone ;;
         qbt)           clean_qbt ;;
@@ -750,14 +734,11 @@ clean() {
           ollama)   clean_ollama ;;
           claude)   clean_claude ;;
           hermes)   clean_hermes ;;
-          ori)      clean_ori ;;
           camofox)  clean_camofox ;;
           lightpanda) clean_lightpanda ;;
           moli) clean_moli ;;
           tor) clean_tor ;;
           hermes-chromium) clean_hermes_chromium ;;
-          zsh)      clean_zsh ;;
-          llm-wiki) clean_llm_wiki ;;
           rclone)   clean_rclone ;;
           qbt)      clean_qbt ;;
           aria2)    clean_aria2 ;;
@@ -771,7 +752,7 @@ clean() {
       done
       ;;
     *)
-      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, zsh, oc, opencode, ollama, claude, hermes, ori, camofox, lightpanda, moli, hermes-chromium, llm-wiki, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx"
+      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, lightpanda, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx"
       ;;
   esac
   # Manifest mop-up: remove anything install recorded for the labels this
@@ -782,7 +763,7 @@ clean() {
   # records by design, so it is a no-op there.
   local -a _sweep_labels=()
   case "$CLEAN_TARGET" in
-    all) _sweep_labels=(android uv node zsh opencode ollama claude hermes ori camofox lightpanda moli hermes-chromium llm-wiki rclone qbt aria2 ffmpeg cloudflared sshx) ;;
+    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox lightpanda moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx) ;;
     "")  _sweep_labels=("${CLEAN_TOOLS[@]}") ;;
     *)   local _one="$CLEAN_TARGET"
          [[ "$_one" == android-tools ]] && _one=android

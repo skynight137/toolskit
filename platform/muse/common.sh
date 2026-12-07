@@ -238,7 +238,6 @@ manifest_record_for() {  # $1=install-step label (same table as root.sh)
     ollama)  manifest_record ollama "$OLLAMA_INSTALL_DIR" "$XDG_BIN_HOME/ollama" ;;
     claude)  manifest_record claude "$XDG_BIN_HOME/claude" ;;
     hermes)  manifest_record hermes "$HERMES_HOME" ;;
-    ori)     manifest_record ori "$XDG_BIN_HOME/ori" ;;
     rclone)  manifest_record rclone "$XDG_BIN_HOME/rclone" ;;
     qbt)     manifest_record qbt "$XDG_BIN_HOME/qbittorrent-nox" ;;
     aria2)   manifest_record aria2 "$XDG_BIN_HOME/aria2c" ;;
@@ -384,7 +383,7 @@ muse_main() {
 
  Run directly, no sourcing needed:
    node --version
-   opencode  ollama  claude  hermes  ori
+   opencode  ollama  claude  hermes
    rclone  qbittorrent-nox  aria2c  ffmpeg  ffprobe
    cloudflared  tailscale  sshx
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

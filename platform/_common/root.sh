@@ -129,7 +129,6 @@ manifest_record_for() {
     ollama)  manifest_record ollama "$OLLAMA_INSTALL_DIR" "$XDG_BIN_HOME/ollama" ;;
     claude)  manifest_record claude "$XDG_BIN_HOME/claude" ;;
     hermes)  manifest_record hermes "$HERMES_HOME" ;;
-    ori)     manifest_record ori "$XDG_BIN_HOME/ori" ;;
     camofox) manifest_record camofox "$(camofox_pkg_dir 2>/dev/null || true)" "$CAMOUFOX_INSTALL_DIR" \
                "$XDG_BIN_HOME/camofox-browser" "$XDG_BIN_HOME/launch-camofox-browser" \
                "$CAMOUFOX_CLOSURE_FILE" "$CAMOUFOX_ENV_SNIPPET" ;;

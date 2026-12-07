@@ -101,8 +101,8 @@ Options:
                         Bare --clean / -c opens the CLEAN PICK-MENU (tick the
                         tools to remove). An explicit target skips the menu:
                         \`--clean all\` (or \`--clean --all\`) removes everything;
-                        --clean node|uv|android-tools|zsh|oc|opencode|ollama|
-                        claude|hermes|ori|camofox|lightpanda|hermes-chromium|llm-wiki|
+                        --clean node|uv|android-tools|oc|opencode|ollama|
+                        claude|hermes|camofox|lightpanda|hermes-chromium|
                         rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx
                         removes one tool
                         (tailscale = biner + sshd connect + state + wiring ssh).

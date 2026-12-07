@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -33,6 +33,7 @@
 #   --uv                 install uv, the Python package/runtime manager
 #                        (pinned $UV_VERSION; detect-and-reuse)
 #   --7z                 install 7-Zip (pinned $SEVENZ_VERSION; detect-and-reuse)
+#   --rclone             install rclone (pinned $RCLONE_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -127,6 +128,7 @@ source "$_COMMON_DIR/rc.sh"       # record_tool_path_dirs / wire_tool (node lane
 source "$_TOOLS_DIR/node.sh"      # install_node (fallback when no system node)
 source "$_TOOLS_DIR/uv.sh"        # install_uv
 source "$_TOOLS_DIR/7z.sh"        # install_7z
+source "$_TOOLS_DIR/rclone.sh"    # install_rclone
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -136,7 +138,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -148,6 +150,7 @@ while [[ $# -gt 0 ]]; do
     --node)        DO_NODE=1; SELECTED=1; shift ;;
     --uv)          DO_UV=1; SELECTED=1; shift ;;
     --7z)          DO_7Z=1; SELECTED=1; shift ;;
+    --rclone)      DO_RCLONE=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -160,7 +163,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -241,6 +244,28 @@ phase_7z() {
     step "7z ${_have:-unknown} present, pinned is $SEVENZ_VERSION — reinstalling"
   fi
   install_7z
+}
+
+phase_rclone() {
+  step "rclone (detect-and-reuse)"
+  if command -v rclone >/dev/null 2>&1; then
+    local _have
+    _have="$(rclone --version 2>/dev/null | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    if [[ "$_have" == "v$RCLONE_VERSION" ]]; then
+      ok "rclone already installed: rclone $_have"
+      return 0
+    fi
+    step "rclone ${_have:-unknown} present, pinned is v$RCLONE_VERSION — reinstalling"
+  fi
+  # install_rclone needs unzip, which the image does not ship; the
+  # phase_apt prerequisites (curl, ca-certificates, git) do not cover
+  # it, so install it here like phase_openssh does for openssh-server.
+  if ! command -v unzip >/dev/null 2>&1; then
+    step "unzip missing — installing (rclone prerequisite)"
+    $SUDO apt-get update -qq || warn "apt-get update failed (continuing)"
+    $SUDO apt-get install -y -qq unzip || die "unzip install failed"
+  fi
+  install_rclone
 }
 
 phase_fmjs() {
@@ -456,6 +481,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_NODE -eq 1 ]] && phase_node
 [[ $DO_UV -eq 1 ]] && phase_uv
 [[ $DO_7Z -eq 1 ]] && phase_7z
+[[ $DO_RCLONE -eq 1 ]] && phase_rclone
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

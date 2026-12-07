@@ -173,6 +173,7 @@ wire_tool() {
 
 _SETUP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$_SETUP_DIR/../.." && pwd)"
+SETUP_ENTRY="$REPO_ROOT/install.sh"  # the unified entry (install.sh); camofox's launcher shim bakes it in
 # SCRIPTS_DIR lives in platform/repl/profile-repl.sh (repl-only);
 # define it here — install_moli references it in
 # their closing ok line, and under set -u an unset SCRIPTS_DIR dies

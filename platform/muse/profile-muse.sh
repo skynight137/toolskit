@@ -171,6 +171,7 @@ _COMMON_DIR="$REPO_ROOT/platform/_common"
 _TOOLS_DIR="$REPO_ROOT/tools"
 MUSE_PAYLOAD_DIR="$_SETUP_DIR"  # muse payloads (common.sh, hooks/) — same dir as this profile now
 SETUP_ENTRY="$REPO_ROOT/install.sh"  # the unified entry (install.sh); _SETUP_DIR is unset below, this stays
+SCRIPTS_DIR="$REPO_ROOT/scripts"  # tour.sh lives here; moli.sh references it in its ready message
 # Source order matters only for the top-level setup each module runs at
 # source time (common-muse initialises env/paths/registry first; the lanes
 # only define install_* functions). cli.sh is NOT sourced under muse —

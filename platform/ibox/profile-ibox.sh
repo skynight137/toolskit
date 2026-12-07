@@ -210,9 +210,15 @@ TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
 # WORKSPACE is the general box pattern (~/workspace); create it when
 # missing (user rule 2026-12-08). The Android lane needs it for the
-# disk check and local.properties.
+# disk check and local.properties. It can be root-owned (created by an
+# earlier root run) while the ibox exec user is `user`, so re-own it
+# to the current user when it is not writable.
 WORKSPACE="${WORKSPACE:-$HOME/workspace}"
 mkdir -p "$WORKSPACE"
+if [[ ! -w "$WORKSPACE" ]]; then
+  ${SUDO:-} chown "$(id -un):$(id -gn)" "$WORKSPACE" 2>/dev/null \
+    || warn "cannot chown $WORKSPACE — Android local.properties may fail"
+fi
 # Android SDK home (same shape as the repl profile).
 SDK="${SDK:-$XDG_DATA_HOME/android-sdk}"
 ANDROID_HOME="${ANDROID_HOME:-$SDK}"
@@ -497,7 +503,8 @@ phase_android() {
   # toolskit uses latest versions and some projects need the latest
   # SDK to be compatible.)
   if [[ -x "$SDK/platform-tools/adb" ]] \
-     && [[ -d "$SDK/platforms/$ANDROID_PLATFORM" ]]; then
+     && [[ -d "$SDK/platforms/$ANDROID_PLATFORM" ]] \
+     && [[ -f "$WORKSPACE/local.properties" ]]; then
     ok "android SDK already installed: $ANDROID_PLATFORM ($SDK)"
     return 0
   fi

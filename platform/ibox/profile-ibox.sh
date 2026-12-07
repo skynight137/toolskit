@@ -141,6 +141,33 @@ case "${OLLAMA_INSTALL_DIR:-}" in
   *) OLLAMA_INSTALL_DIR="$XDG_DATA_HOME/ollama" ;;
 esac
 OLLAMA_MODELS="${OLLAMA_MODELS:-$OLLAMA_INSTALL_DIR/models}"
+# clean() defaults — every var a clean_* function reads bare must have a
+# profile-level default. instabox exec runs non-interactive bash -lc and
+# Debian's default .bashrc returns early there, so the toolskit rc block
+# (where these vars also live) is never sourced at clean time; a var that
+# only exists in the rc block is an unbound-variable abort under set -u
+# (proved by --clean --all on xbotz 2026-12-08: OPENCODE_CONFIG_DIR
+# aborted run 1 at cleanup.sh:208).
+OPENCODE_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}"
+# npm's global prefix (tarball node: the node install dir). clean_* uses it
+# bare to uninstall global packages; muse sets the same shape in common.sh.
+NPM_GLOBAL_PREFIX="${NPM_GLOBAL_PREFIX:-${npm_config_prefix:-$NODE_DIR}}"
+# Tailscale connect lane: the :6800 OpenSSH store + the tailscale state
+# dirs. RS_DIR IS ~/.ssh on ibox (phase_openssh writes sshd_config +
+# sshd-6800.pid there). The tailscale dirs are the system layout —
+# tailscaled is the official apt install, state in /var/lib/tailscale.
+RS_DIR="${RS_DIR:-$HOME/.ssh}"
+RS_PORT="${RS_PORT:-6800}"
+TS_DATA_DIR="${TS_DATA_DIR:-/var/lib/tailscale}"
+TS_STATE_DIR="${TS_STATE_DIR:-/var/lib/tailscale}"
+# TS_SOCKET is deliberately NOT defaulted here: clean_tailscale keys its
+# tailscaled kill on a set TS_SOCKET, and on ibox the socket belongs to
+# the SYSTEM tailscaled (official apt install, systemd unit) — clean must
+# never pkill it. Leaving TS_SOCKET unset is the "do not touch the system
+# daemon" signal; the identity message still resolves via TS_STATE_DIR.
+# The toolkit OpenSSH lane's systemd unit (phase_openssh): clean_tailscale
+# stops + disables it before deleting the lane's config.
+SSHD_UNIT="${SSHD_UNIT:-sshd-6800.service}"
 
 # Platform identity for the shared rc writer (mirrors profile-muse.sh):
 # this box is not Replit, the rc target is ~/.bashrc, and the wiring
@@ -177,6 +204,25 @@ wire_tool() {
     [[ -n "${_WIRE_OWNER[$item]:-}" ]] && _WIRE_OWNER["$item"]+="," || true
     _WIRE_OWNER["$item"]+="$tool"
   done
+}
+# Ownership resolution for --clean (mirrors platform/muse/common.sh and
+# platform/repl/common.sh): strip_tool_wiring in cleanup.sh resolves each
+# rc-block line's owner through these. Without them a per-target
+# --clean <tool> dies "command not found" under set -e (the `all` path
+# uses strip_rc_block, not strip_tool_wiring, so --clean --all never hit it).
+env_var_owner()  { printf '%s' "${_WIRE_OWNER[$1]:-}"; }
+path_dir_owner() { printf '%s' "${_WIRE_OWNER[$1]:-}"; }
+owned_only_by(){
+  # True when EVERY owner in comma-joined $1 appears in space-joined $2.
+  # Empty owner list -> false (unregistered lines are always kept).
+  local owners cleaned it
+  owners="${1//,/ }"
+  [[ -n "${owners// /}" ]] || return 1
+  cleaned=" $2 "
+  for it in $owners; do
+    [[ "$cleaned" == *" $it "* ]] || return 1
+  done
+  return 0
 }
 
 seed_tool_wiring() {
@@ -241,6 +287,7 @@ source "$_TOOLS_DIR/moli.sh"        # install_moli
 source "$_TOOLS_DIR/tor.sh"         # install_tor (TOR_HOME/TOR_VERSION defined here)
 source "$_TOOLS_DIR/camofox.sh"     # install_camofox (npm-global; Nix steps skipped off repl)
 source "$_TOOLS_DIR/hermes.sh"      # install_hermes
+source "$_TOOLS_DIR/hermes_chromium.sh"  # clean_hermes_chromium (clean() calls it; without this the function is undefined on ibox)
 source "$_TOOLS_DIR/podman.sh"      # install_podman (static bundle + keeper)
 
 SERVICE_USER="$(id -un)"

@@ -239,6 +239,7 @@ source "$_TOOLS_DIR/opencode.sh"
 source "$_TOOLS_DIR/ollama.sh"
 source "$_TOOLS_DIR/claude.sh"
 source "$_TOOLS_DIR/hermes.sh"
+source "$_TOOLS_DIR/hermes_chromium.sh"  # clean_hermes_chromium (clean() calls it; without this the function is undefined on muse — repl already sources it)
 source "$_TOOLS_DIR/rclone.sh"
 source "$_TOOLS_DIR/qbittorrent.sh"
 source "$_TOOLS_DIR/aria2c.sh"
@@ -300,6 +301,15 @@ else
   SSHDIR="$HOME/.ssh"
 fi
 unset _ssh_dir_env _cand _v
+# clean_tailscale's store (the :6800 OpenSSH lane). Follows the SSHDIR
+# adoption above — the legacy $WS/.ssh store, when adopted, is the lane
+# clean must remove, not $HOME/.ssh. Without these, --clean tailscale /
+# --clean all aborts on the bare $RS_DIR / $RS_PORT in cleanup.sh under
+# set -u (same class as the ibox OPENCODE_CONFIG_DIR abort, 2026-12-08).
+# Muse's lane is a bare process (start_sshd), not a unit — SSHD_UNIT
+# stays unset here, so clean_tailscale takes the pid/pkill path.
+RS_DIR="${RS_DIR:-$SSHDIR}"
+RS_PORT="${RS_PORT:-6800}"
 # Tool binaries live in $HOME/.local/bin — the fleet's settled layout
 # (binaries -> ~/.local/bin, FLAT, no bin/ subdir; this is also
 # XDG_BIN_HOME, the single PATH entry the lanes install into).

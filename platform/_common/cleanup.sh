@@ -331,6 +331,61 @@ clean_cloudflared() {
   ok "cloudflared removed"
 }
 
+# Stop one sshd lane and verify it is actually dead before its config is
+# deleted. $1 = sshd_config path, $2 = store dir (holds the pid files),
+# $3 = systemd unit name or empty (the toolkit lane on ibox is a system
+# unit; muse/repl lanes are bare processes).
+# A unit is stopped + disabled + its unit file removed first; otherwise
+# the pid file(s) and a pkill -f on the config path are the stop. A pid
+# is signalled only after verifying it is an sshd process (cmdline
+# check) — a stale pid file must never kill a recycled pid. Returns 0
+# when no sshd for this config is left running, 1 when a daemon could
+# not be stopped: the caller must then NOT delete the config (a live
+# daemon with deleted config is the half-dead lane --clean --all left
+# on xbotz 2026-12-08: :6800 kept running with its config deleted and
+# fails on next restart).
+_stop_sshd_lane() {
+  local cfg="$1" dir="$2" unit="${3:-}" pid="" _pf _i _frag
+  # Systemd unit first (toolkit lane on ibox). The unit is a toolkit
+  # artifact, so stop + disable + remove its file; a reboot must not try
+  # to start a lane whose config is gone.
+  if [[ -n "$unit" ]] && [[ -d /run/systemd/system ]] \
+     && systemctl cat "$unit" >/dev/null 2>&1; then
+    ${SUDO:-} systemctl stop "$unit" 2>/dev/null \
+      || warn "systemctl stop $unit failed — falling back to pid/pkill"
+    ${SUDO:-} systemctl disable "$unit" 2>/dev/null \
+      || warn "systemctl disable $unit failed"
+    _frag="$(systemctl show -p FragmentPath --value "$unit" 2>/dev/null || true)"
+    if [[ -n "$_frag" && -f "$_frag" ]]; then
+      ${SUDO:-} rm -f "$_frag" \
+        || warn "could not remove unit file $_frag"
+      ${SUDO:-} systemctl daemon-reload 2>/dev/null || true
+    fi
+  fi
+  # Pid files (muse: sshd.pid, ibox: sshd-6800.pid) — signal only a
+  # process whose cmdline is actually sshd.
+  for _pf in "$dir/sshd.pid" "$dir/sshd-6800.pid"; do
+    [[ -f "$_pf" ]] || continue
+    pid="$(tr -d '[:space:]' < "$_pf" 2>/dev/null || true)"
+    [[ -n "$pid" ]] || continue
+    if kill -0 "$pid" 2>/dev/null \
+       && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "sshd"; then
+      kill "$pid" 2>/dev/null || warn "could not kill sshd pid $pid"
+    fi
+  done
+  pkill -f -- "$cfg" 2>/dev/null || true
+  # Verify: no process may still match the config. A root-owned systemd
+  # daemon cannot be killed by an unprivileged clean (EPERM) — the old
+  # code swallowed that with `|| true` and deleted the config under the
+  # live daemon. Verify, and refuse the deletion when the daemon survived.
+  for _i in 1 2 3 4 5; do
+    pgrep -f -- "$cfg" >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+  warn "sshd for $cfg is STILL RUNNING after stop attempts — its config is left intact (stop it, then re-run --clean)"
+  return 1
+}
+
 # tailscale — the binaries go, the node state does NOT: $TS_DATA_DIR holds
 # the node key and the login, so a re-install keeps this machine on the tailnet
 # (and its Funnel/serve config) without a re-auth. Copies an older manual install
@@ -360,38 +415,34 @@ clean_tailscale() {
   _present "${ours[@]}" "${bins[@]}" || { nothing_removed "tailscale"; return 0; }
   step "Removing tailscale connect (biner + sshd + node state + wiring ssh)"
 
-  # sshd first: pid file when sshd wrote one, else the listener is matched by the
-  # config path only (a second daemon on another socket is a different story).
-  if [ -f "$RS_DIR/sshd.pid" ]; then
-    kill "$(cat "$RS_DIR/sshd.pid")" 2>/dev/null || true
-  fi
-  pkill -f -- "$RS_DIR/sshd_config" 2>/dev/null || true
-  sleep 1
+  # sshd first: stop the lane and verify it is dead BEFORE deleting its
+  # config. _stop_sshd_lane returns 1 when the daemon survived (e.g. a
+  # root-owned systemd unit an unprivileged clean cannot kill) — then the
+  # config and the authorized_keys hop lines stay: deleting them under a
+  # live daemon leaves the lane half-dead (proved on xbotz 2026-12-08).
+  local _sshd_dead=1
+  _stop_sshd_lane "$RS_DIR/sshd_config" "$RS_DIR" "${SSHD_UNIT:-}" || _sshd_dead=0
 
   # Pre-rename state dir (join-sshd era): a box whose skill was updated in
   # place still runs its sshd from the legacy dir until the workflow
   # restarts — stop that listener too, or the rename leaves a live daemon
   # behind on the same port.
+  local _legacy_dead=1
   if [[ "$legacy_dir" != "$RS_DIR" && -d "$legacy_dir" ]]; then
-    if [ -f "$legacy_dir/sshd.pid" ]; then
-      kill "$(cat "$legacy_dir/sshd.pid")" 2>/dev/null || true
-    fi
-    pkill -f -- "$legacy_dir/sshd_config" 2>/dev/null || true
-    sleep 1
+    _stop_sshd_lane "$legacy_dir/sshd_config" "$legacy_dir" "" || _legacy_dead=0
   fi
 
   # Post-flatten legacy (connect-tailnet era): same treatment — a box set
   # up before the flatten still runs its sshd from the old subdir until
   # the workflow restarts. Stop it too, or the flatten leaves a live
   # daemon behind on the same port.
+  # Per-dir survival flags for the delete loop below (a surviving daemon
+  # blocks only its own dir).
+  local -A _lcd_kept=()
   for _lcd in "${legacy_connect_dirs[@]}"; do
     [[ "$_lcd" == "$RS_DIR" ]] && continue
     [ -d "$_lcd" ] || continue
-    if [ -f "$_lcd/sshd.pid" ]; then
-      kill "$(cat "$_lcd/sshd.pid")" 2>/dev/null || true
-    fi
-    pkill -f -- "$_lcd/sshd_config" 2>/dev/null || true
-    sleep 1
+    _stop_sshd_lane "$_lcd/sshd_config" "$_lcd" "" || _lcd_kept["$_lcd"]=1
   done
 
   # tailscaled: matched through OUR socket, not by name, so a client on another
@@ -399,12 +450,27 @@ clean_tailscale() {
   if [ -n "$sock" ]; then
     pkill -f -- "--socket=$sock" 2>/dev/null || true
     sleep 1
+    # Verify — a root-owned tailscaled cannot be killed by an unprivileged
+    # clean (EPERM); the old code swallowed that silently. Nothing below
+    # depends on the daemon being dead (binaries go, node state stays),
+    # so a surviving daemon is a loud warning, not a skip.
+    if pgrep -f -- "tailscaled.*--socket=$sock" >/dev/null 2>&1; then
+      warn "tailscaled (socket $sock) is STILL RUNNING after pkill — the daemon was not stopped (system/root daemon); binaries were removed but the live daemon keeps running — stop it via systemctl if that was intended"
+    fi
   fi
 
   # Hop key we appended to ~/.ssh/authorized_keys. The default was the
   # repl-hop key (pre-2026-12-03) and is now the muse-hop key; remove
   # both so cleanup works on nodes set up by either version.
-  [ -f "$home/.ssh/authorized_keys" ] &&     sed -i '/repl-hop/d; /muse-hop/d' "$home/.ssh/authorized_keys"
+  # The hop lines are the server side of the lane: they go only when the
+  # daemon is dead. Removing them under a live sshd would lock the
+  # operator out of a still-running daemon.
+  if [[ "$_sshd_dead" -eq 1 ]]; then
+    [ -f "$home/.ssh/authorized_keys" ] && sed -i '/repl-hop/d; /muse-hop/d' "$home/.ssh/authorized_keys"
+  else
+    warn "sshd lane NOT removed — daemon still running; authorized_keys hop lines + config left intact"
+    _CLEAN_SKIPPED+=("tailscale-sshd")
+  fi
 
   # ~/.ssh/config: remove only blocks that are ours — a Host/Match block whose body
   # names our port and a tailnet hop. Any other block stays byte-identical.
@@ -438,21 +504,31 @@ clean_tailscale() {
   # never the dir itself (it holds the client key, .env, known_hosts...).
   # authorized_keys stays: it is the shared ~/.ssh/authorized_keys now,
   # and the seeded hop line was already removed by the sed above.
-  if [ -n "${RS_DIR:-}" ]; then
+  if [[ "$_sshd_dead" -eq 1 ]] && [ -n "${RS_DIR:-}" ]; then
     rm -f "$RS_DIR/sshd_config" "$RS_DIR/host_ed25519" "$RS_DIR/host_ed25519.pub" \
           "$RS_DIR/ssh_host_ed25519_key" "$RS_DIR/ssh_host_ed25519_key.pub" \
-          "$RS_DIR/sshd.pid" "$RS_DIR/sshd.log"
+          "$RS_DIR/sshd.pid" "$RS_DIR/sshd-6800.pid" "$RS_DIR/sshd.log"
     ok "file sshd connect dihapus ($RS_DIR)"
   fi
   if [[ "$legacy_dir" != "$RS_DIR" && -d "$legacy_dir" ]]; then
-    rm -rf "$legacy_dir"
-    ok "legacy join sshd dihapus ($legacy_dir)"
+    if [[ "$_legacy_dead" -eq 1 ]]; then
+      rm -rf "$legacy_dir"
+      ok "legacy join sshd dihapus ($legacy_dir)"
+    else
+      warn "legacy join sshd kept ($legacy_dir) — its daemon is still running"
+      _CLEAN_SKIPPED+=("tailscale-legacy-sshd")
+    fi
   fi
   for _lcd in "${legacy_connect_dirs[@]}"; do
     [[ "$_lcd" == "$RS_DIR" ]] && continue
     if [ -d "$_lcd" ]; then
-      rm -rf "$_lcd"
-      ok "legacy connect-tailnet sshd dihapus ($_lcd)"
+      if [[ -n "${_lcd_kept[$_lcd]:-}" ]]; then
+        warn "legacy connect-tailnet sshd kept ($_lcd) — its daemon is still running"
+        _CLEAN_SKIPPED+=("tailscale-legacy-sshd:$_lcd")
+      else
+        rm -rf "$_lcd"
+        ok "legacy connect-tailnet sshd dihapus ($_lcd)"
+      fi
     fi
   done
   # Identity policy: KEEP the node key by default. Deleting it makes the next

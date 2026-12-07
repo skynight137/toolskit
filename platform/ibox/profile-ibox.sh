@@ -82,8 +82,9 @@
 #                        it with a phase flag is an error.
 #
 # Secrets come from the environment and are never printed:
-#   TS_AUTHKEY_IBOX  join key for tag:ibox (only needed when the node is
-#                    not already on the tailnet)
+#   TS_AUTHKEY        join key for tag:ibox (only needed when the node is
+#                    not already on the tailnet); pass the non-ephemeral
+#                    drawer key: --env TS_AUTHKEY="$TS_AUTHKEY_IBOX_NO_EPHER"
 #   FMJS_PW          file-manager password — lands ONLY in a mode-600
 #                    EnvironmentFile, never in the unit file or a log.
 #   RS_AUTHORIZED_KEYS  (optional) pubkeys for --openssh, one per line;
@@ -923,13 +924,13 @@ phase_ts_connect() {
     ok "already on the tailnet: $(tailscale ip -4 2>/dev/null | head -1)"
     return 0
   fi
-  [[ -n "${TS_AUTHKEY_IBOX:-}" ]] || die "tailnet state is $backend and TS_AUTHKEY_IBOX is empty — export it (drawer) and re-run"
+  [[ -n "${TS_AUTHKEY:-}" ]] || die "tailnet state is $backend and TS_AUTHKEY is empty — export it (drawer: TS_AUTHKEY_IBOX_NO_EPHER) and re-run"
   # Re-login after a resume needs root (checkprefs), and `tailscale up`
   # refuses unless every non-default pref is mentioned — operator is one,
   # so it rides along in the up command. NO --reset here: --reset drops
   # the node's tags (tag:ibox comes from the authkey) and would break
   # the ACL grants.
-  $SUDO tailscale up --authkey="$TS_AUTHKEY_IBOX" --hostname="$TS_HOSTNAME" --operator="$SERVICE_USER" \
+  $SUDO tailscale up --authkey="$TS_AUTHKEY" --hostname="$TS_HOSTNAME" --operator="$SERVICE_USER" \
     || die "tailscale up failed"
   ok "joined as $TS_HOSTNAME ($(tailscale ip -4 2>/dev/null | head -1))"
   if [[ $TS_SSH -eq 1 ]]; then

@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --opencode | --qbittorrent | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --opencode | --qbittorrent | --java | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -42,6 +42,7 @@
 #   --ori                install ORI (pinned $ORI_VERSION; detect-and-reuse)
 #   --opencode           install OpenCode (pinned $OPENCODE_VERSION; detect-and-reuse)
 #   --qbittorrent        install qBittorrent-nox (pinned $QBT_VERSION; detect-and-reuse)
+#   --java               install Eclipse Temurin JDK (major $JAVA_MAJOR, latest GA; detect-and-reuse by major)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -86,6 +87,20 @@ XDG_BIN_HOME="${XDG_BIN_HOME:-$HOME/.local/bin}"
 export XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_BIN_HOME
 # NODE_DIR lives in platform/muse/common.sh (muse-only); define it here.
 NODE_DIR="${NODE_DIR:-$XDG_DATA_HOME/node}"
+# JAVA_HOME lives in platform/repl/common.sh (repl-only); define it here.
+# Single-major home: installing a JDK replaces whatever major sits there.
+# The Debian image presets JAVA_HOME to the system JDK
+# (/usr/lib/jvm/java-21-openjdk-amd64), and install_java replaces its JDK
+# home wholesale (rm -rf) — inheriting that preset would aim the delete
+# at the system JDK (proved on xbotz 2026-12-07: the rm failed on
+# permissions only because exec runs as non-root user). Keep a preset
+# only when it already points inside the managed tree; otherwise force
+# the toolkit home. The operator knob for the major is JAVA_MAJOR, not
+# JAVA_HOME.
+case "${JAVA_HOME:-}" in
+  "$HOME"/*) ;;
+  *) JAVA_HOME="$XDG_DATA_HOME/java" ;;
+esac
 
 # Platform identity for the shared rc writer (mirrors profile-muse.sh):
 # this box is not Replit, the rc target is ~/.bashrc, and the wiring
@@ -145,6 +160,7 @@ source "$_TOOLS_DIR/claude.sh"      # install_claude
 source "$_TOOLS_DIR/ori.sh"         # install_ori
 source "$_TOOLS_DIR/opencode.sh"    # install_opencode
 source "$_TOOLS_DIR/qbittorrent.sh"  # install_qbt
+source "$_TOOLS_DIR/java.sh"        # install_java_tools, java_major_of, ensure_java
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -154,7 +170,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -175,6 +191,7 @@ while [[ $# -gt 0 ]]; do
     --ori)         DO_ORI=1; SELECTED=1; shift ;;
     --opencode)    DO_OPENCODE=1; SELECTED=1; shift ;;
     --qbittorrent) DO_QBITTORRENT=1; SELECTED=1; shift ;;
+    --java)        DO_JAVA=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -187,7 +204,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --opencode, --qbittorrent, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --opencode, --qbittorrent, --java, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -416,6 +433,26 @@ phase_qbittorrent() {
   install_qbt
 }
 
+phase_java() {
+  step "Java (detect-and-reuse)"
+  # The JDK is pinned by MAJOR only (Temurin latest GA for $JAVA_MAJOR),
+  # so the reuse test is the major, not a patch version — java_major_of
+  # is the installer's own helper for exactly this.
+  if [[ "$(java_major_of "$JAVA_HOME/bin/java")" == "$JAVA_MAJOR" ]]; then
+    ok "java already installed: Java $JAVA_MAJOR ($("$JAVA_HOME/bin/java" --version 2>&1 | grep -v '^Picked up' | head -1))"
+    return 0
+  fi
+  # install_java needs wget, which the Debian image does not ship; the
+  # phase_apt prerequisites do not cover it, so install it here like
+  # the rclone phase does for unzip.
+  if ! command -v wget >/dev/null 2>&1; then
+    step "wget missing — installing (java prerequisite)"
+    $SUDO apt-get update -qq || warn "apt-get update failed (continuing)"
+    $SUDO apt-get install -y -qq wget || die "wget install failed"
+  fi
+  install_java_tools
+}
+
 phase_fmjs() {
   step "file-manager.js unit (:$FMJS_PORT, root $FMJS_ROOT)"
   local src="$REPO_ROOT/tools/file-manager.js"
@@ -638,6 +675,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_ORI -eq 1 ]] && phase_ori
 [[ $DO_OPENCODE -eq 1 ]] && phase_opencode
 [[ $DO_QBITTORRENT -eq 1 ]] && phase_qbittorrent
+[[ $DO_JAVA -eq 1 ]] && phase_java
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

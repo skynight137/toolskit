@@ -6,7 +6,7 @@ Setup and machining repo for the fleet and Muse VMs. One entry point provisions 
 
 `toolskit` turns a fresh box into a working fleet node. Three machine kinds, one command surface:
 
-- **Replit workspace** (`--machine repl`) — full stack: uv, Node/opencode, Java/Android, download tools, cloudflared, Tailscale connect, Camoufox, Lightpanda, Moli, Tor, Hermes Chromium, llm-wiki, plus the beacon loop and watchdog.
+- **Replit workspace** (`--machine repl`) — full stack: uv, Node/opencode, Java/Android, download tools, cloudflared, Tailscale connect, Camoufox, Lightpanda, Moli, Tor, Hermes Chromium, plus the beacon loop and watchdog.
 - **Muse VM** (`--machine muse`) — the connect stack: sshd, Tailscale binaries, reverse-tunnel loop, Termix user units, run as an unprivileged service user (`--user runner`).
 - **InstaBox VM** (`--machine ibox`) — the Debian/systemd stack: Tailscale, Node, file-manager on :8091, optional OpenSSH lane on :6800, run as guest user `user` (HOME=/data/home).
 

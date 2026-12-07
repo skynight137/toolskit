@@ -81,16 +81,6 @@ Options:
                         on demand (tor-browser), never at install. Not part
                         of --all; install it explicitly where Tor egress
                         is needed (a Muse VM cannot run a VPN tunnel).
-  -lw, --llm-wiki           Install the llm-wiki server (knowledge base for agents):
-                        tools/llm-wiki/ bundle -> \$XDG_DATA_HOME/llmwiki-app, then
-                        AppImage + shared token (.env, chmod 600). Start with
-                        run-public.sh (app + REST/MCP, public port \$LLM_WIKI_PORT or
-                        8080, loopback 8199) and run-ui.sh (desktop UI in the browser
-                        via x11vnc + noVNC on 6800). Reports missing system packages
-                        (xvfb, fluxbox, shared-mime-info, x11vnc) instead of installing
-                        them. Not part of --all (the AppImage is ~116 MB; install it
-                        explicitly when a knowledge base is wanted).
-                        See references/llm-wiki-server.md
   -d, --doctor              Verify the toolchain (no install) — prints versions and flags
   -pi, --purge-identity      With --clean tailscale: also delete the tailnet node
                         identity (state file). Default is to KEEP it, so a reconnect
@@ -192,7 +182,6 @@ parse_args() {
       -mo|--moli)                INSTALL_MOLI=true ;;
       -t|--tor)                  INSTALL_TOR=true ;;
       -hb|--hermes-browser|--hermes-chromium) INSTALL_HERMES_CHROMIUM=true ;;
-      -lw|--llm-wiki)            INSTALL_LLM_WIKI=true ;;
       -d|--doctor)               DOCTOR=true ;;
       -fx|--fix)                 FIX=true ;;
       -ls|--list|--show)         LIST_STATE=true ;;
@@ -237,7 +226,7 @@ parse_args() {
      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
      && ! $INSTALL_CAMOFOX && ! $INSTALL_CLOUDFLARED \
      && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT \
-     && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI \
+     && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI \
      && ! $INSTALL_TOR \
      && ! $DOCTOR && ! $FIX && ! $LIST_STATE; then
     INSTALL_ALL=true

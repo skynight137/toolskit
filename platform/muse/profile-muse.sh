@@ -143,7 +143,6 @@ while [[ $# -gt 0 ]]; do
     -cf|--cloudflared) INSTALL_CLOUDFLARED=true; SELECTED=1; shift ;;
     -ts|--tailscale) INSTALL_TAILSCALE=true; SELECTED=1; shift ;;
     -sx|--sshx) INSTALL_SSHX=true; SELECTED=1; shift ;;
-    -lw|--llm-wiki) INSTALL_LLM_WIKI=true; SELECTED=1; shift ;;
     -pd|--podman) INSTALL_PODMAN=true; SELECTED=1; shift ;;
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
@@ -195,9 +194,7 @@ source "$_TOOLS_DIR/7z.sh"
 source "$_TOOLS_DIR/cloudflared.sh"
 source "$_TOOLS_DIR/tailscale.sh"
 source "$_TOOLS_DIR/sshx.sh"
-source "$_TOOLS_DIR/llm-wiki.sh"
 source "$_TOOLS_DIR/podman.sh"
-# llm-wiki.sh reads SETUP_LIB_DIR for its bundle (tools/llm-wiki).
 SETUP_LIB_DIR="$_TOOLS_DIR"
 # Tor browser lane (dual-profile module — core.sh helpers only, so it loads
 # here too). Sourced unconditionally; --tor calls install_tor.

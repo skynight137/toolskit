@@ -111,19 +111,6 @@ doctor() {
   else
     warn "dotreplit writer: no python3 on PATH — .replit edits will fail; install python3"
   fi
-  # llm-wiki is a server, not a CLI: there is no --version to probe, so check the
-  # installed bundle instead. Warn-only — the server is opt-in and a box that
-  # does not want a knowledge base must not fail its doctor run over it.
-  local _wiki_dir="${LLM_WIKI_HOME:-${REPL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/llmwiki-app}"
-  if [[ -x "$_wiki_dir/run-public.sh" ]]; then
-    if [[ -s "$_wiki_dir/.env" || -s "$_wiki_dir/llmwiki.env" ]]; then
-      ok "llm-wiki: server installed ($_wiki_dir)"
-    else
-      warn "llm-wiki: bundle present but no $_wiki_dir/.env — re-run: bash install.sh --llm-wiki"
-    fi
-  else
-    warn "llm-wiki: not installed — bash install.sh --llm-wiki (optional knowledge-base server)"
-  fi
   # Camofox: the npm binary on PATH + engine presence.
   if command -v camofox-browser >/dev/null 2>&1; then
     if [[ -f "$CAMOUFOX_INSTALL_DIR/version.json" ]]; then

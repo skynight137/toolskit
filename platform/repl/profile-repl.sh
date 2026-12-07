@@ -19,8 +19,6 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 # shared modules in platform/_common/, tool installers in tools/):
 SETUP_COMMON_DIR="$REPO_ROOT/platform/_common"  # core.sh, connect-tailnet.sh (engine), cli.sh, versions.sh, ...
 SETUP_TOOLS_DIR="$REPO_ROOT/tools"               # one installer script per tool (uv.sh, node.sh, ...)
-# llm-wiki.sh reads SETUP_LIB_DIR for its bundle (tools/llm-wiki) and
-# cli.sh's syntax gate iterates it — both keep working with the tools dir.
 SETUP_LIB_DIR="$SETUP_TOOLS_DIR"
 # platform/repl — REPL-ONLY payloads: the runtime files a repl box
 # executes (dotreplit.py, the probes, the chromium
@@ -179,6 +177,5 @@ source "$SETUP_TOOLS_DIR/lightpanda.sh"
 source "$SETUP_TOOLS_DIR/moli.sh"
 source "$SETUP_TOOLS_DIR/tor.sh"
 source "$SETUP_TOOLS_DIR/hermes_chromium.sh"
-source "$SETUP_TOOLS_DIR/llm-wiki.sh"
 source "$SETUP_COMMON_DIR/cleanup.sh"
 source "$SETUP_COMMON_DIR/cli.sh"

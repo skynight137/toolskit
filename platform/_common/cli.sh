@@ -42,7 +42,7 @@ main() {
       && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
       && ! $INSTALL_HERMES && ! $INSTALL_RCLONE \
       && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
-      && ! $INSTALL_CAMOFOX && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI \
+      && ! $INSTALL_CAMOFOX && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI && ! $INSTALL_HERMES_CHROMIUM \
       && ! $INSTALL_TOR \
       && ! $INSTALL_CLOUDFLARED && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT; then
       die "No tools selected. Aborting."
@@ -137,12 +137,6 @@ main() {
   $INSTALL_MOLI && run_install_step moli               install_moli
   $INSTALL_TOR && run_install_step tor                install_tor
   $INSTALL_HERMES_CHROMIUM && run_install_step hermes-chromium install_hermes_chromium
-  # llm-wiki's server half is plain Node: on a fresh box without node the install used to
-  # finish and then run-public.sh died with "node is required". Install it here instead.
-  if $INSTALL_LLM_WIKI && ! command -v node >/dev/null 2>&1; then
-    run_install_step node install_node
-  fi
-  $INSTALL_LLM_WIKI && run_install_step llm-wiki        install_llm_wiki
 
   # Fold in wiring registered inside the installers' subshells (spill file), then
   # derive from disk for tools already present but not installed this run.
@@ -205,12 +199,6 @@ SUMMARY
    tor  tor-browser (Tor daemon + CDP driver — browse via Tor)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 SUMMARY
-  fi
-
-  # llm-wiki is a server, not a PATH binary: point at the supervisor it installed
-  # instead of pretending it belongs in the "run directly" tool list above.
-  if $INSTALL_LLM_WIKI; then
-    echo "   llm-wiki server: bash ${LLM_WIKI_HOME:-${REPL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/llmwiki-app}/run-public.sh"
   fi
 
   # Report (and fail on) tools that did not install. Run as the LAST step so

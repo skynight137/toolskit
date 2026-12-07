@@ -59,9 +59,6 @@
 #              real ibox stop/start is still unproven.
 #   camofox    repl/Nix-native (Nix store lib closure, replit.nix cold
 #              store, nix-env); porting it is a redesign, not wiring.
-#   llm-wiki   service deprecated upstream (removed 2026-12-01); its
-#              noVNC UI listens on :6800, colliding with the toolkit
-#              OpenSSH lane; it is a running service, not a binary install.
 #   bin/root   shared modules (platform/_common/), not tools — already
 #              sourced where needed; nothing to wire.
 #   --fmjs               install the file-manager unit

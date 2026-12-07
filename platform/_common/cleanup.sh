@@ -134,7 +134,6 @@ clean_paths_for() {
     cloudflared)   echo "$XDG_BIN_HOME/cloudflared" ;;
     tailscale)     echo "$XDG_BIN_HOME/{tailscale,tailscaled,launch-tailscaled} + file sshd di $RS_DIR (sshd_config, host key, sshd.pid/log) + state tailnet + blok ssh config & [host]:$RS_PORT di known_hosts + baris repl-hop ($HOME/.ssh tetap ada)" ;;
     sshx)          echo "$XDG_BIN_HOME/sshx" ;;
-    llm-wiki)      echo "${LLM_WIKI_HOME:-${REPL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/llmwiki-app} (AppImage + bundle + token; WIKI DATA PRESERVED)" ;;
     *)             echo "$1" ;;
   esac
 }
@@ -495,19 +494,6 @@ clean_sshx() {
   ok "sshx removed"
 }
 
-# llm-wiki server — removes the app bundle, the AppImage, its extraction and the
-# token file. THE WIKI DATA IS NEVER TOUCHED: the markdown project lives in the
-# workspace (the supervisor's project dir), not inside the install dir.
-clean_llm_wiki() {
-  local dir="${LLM_WIKI_HOME:-${REPL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/llmwiki-app}"
-  if ! _present "$dir/run-public.sh"; then
-    nothing_removed "llm-wiki"; return 0
-  fi
-  step "Removing llm-wiki server"
-  rm -rf "$dir"
-  ok "llm-wiki removed ($dir — wiki data untouched)"
-}
-
 # Strip the '# >>> toolchain >>>' … '# <<< toolchain <<<' managed block from a
 # file, writing the result back THROUGH the path (cat >) so a symlink target
 # is preserved — sed -i would replace the symlink with a plain file.
@@ -622,7 +608,7 @@ clean() {
   local _pf=""
   case "$CLEAN_TARGET" in
     ""|all) _pf="" ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       _pf="$CLEAN_TARGET"; [[ "$_pf" == android-tools ]] && _pf=android; [[ "$_pf" == oc ]] && _pf=opencode ;;
   esac
   if [[ -n "$_pf" ]]; then
@@ -639,7 +625,7 @@ clean() {
   summary="$CLEAN_TARGET"
   hint="bash install.sh --all"
   case "$CLEAN_TARGET" in
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       hint="bash install.sh --$CLEAN_TARGET"
       ;;
   esac
@@ -691,7 +677,7 @@ clean() {
       clean_llm_wiki
       ok "Full toolchain cleanup complete"
       ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       # Drop this tool's wiring from the managed blocks FIRST, then remove
       # the binaries + payload. Labels here differ from
       # wire_tool ownership labels: android-tools -> android, oc -> opencode.

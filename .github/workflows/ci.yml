@@ -113,9 +113,6 @@ jobs:
               - 'tools/tor.sh'
             lightpanda:
               - 'tools/lightpanda.sh'
-            llmwiki:
-              - 'tools/llm-wiki.sh'
-              - 'tools/llm-wiki/**'
             android:
               - 'tools/android.sh'
               - 'tools/java.sh'
@@ -148,7 +145,6 @@ jobs:
             lane tailscale --tailscale "tailscale:" ubuntu-latest
             lane sshx --sshx "sshx:" ubuntu-latest
             lane lightpanda --lightpanda "Lightpanda:" ubuntu-latest
-            lane llm-wiki --llm-wiki "llm-wiki:" ubuntu-latest
             lane camofox --camofox "Camofox:" ubuntu-latest
             lane moli --moli "Moli:" ubuntu-latest
             lane tor --tor "Tor:" ubuntu-latest
@@ -196,9 +192,6 @@ jobs:
             fi
             if [ "${{ steps.filter.outputs.lightpanda }}" = "true" ]; then
               lane lightpanda --lightpanda "Lightpanda:" ubuntu-latest
-            fi
-            if [ "${{ steps.filter.outputs.llmwiki }}" = "true" ]; then
-              lane llm-wiki --llm-wiki "llm-wiki:" ubuntu-latest
             fi
             if [ "${{ steps.filter.outputs.android }}" = "true" ]; then
               lane android --android-tools "Android SDK (adb):" ubuntu-latest

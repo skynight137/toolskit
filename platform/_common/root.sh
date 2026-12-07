@@ -138,7 +138,6 @@ manifest_record_for() {
     moli) manifest_record moli "$MOLI_BIN" \
                "$XDG_BIN_HOME/moli" "$XDG_BIN_HOME/launch-moli" ;;
     hermes-chromium) manifest_record hermes-chromium "$HERMES_CHROME_STATE" "$XDG_BIN_HOME/launch-hermes-chrome" ;;
-    llm-wiki) manifest_record llm-wiki "${LLM_WIKI_HOME:-${REPL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}/llmwiki-app}" ;;
     rclone)  manifest_record rclone "$XDG_BIN_HOME/rclone" ;;
     qbt)     manifest_record qbt "$XDG_BIN_HOME/qbittorrent-nox" ;;
     aria2)   manifest_record aria2 "$XDG_BIN_HOME/aria2c" ;;

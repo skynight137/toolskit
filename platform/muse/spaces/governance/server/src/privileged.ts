@@ -1,14 +1,5 @@
 // Privileged host functions for the Governance space.
 //
-// The HEARTBEAT job state lives in ~/state/heartbeat/jobs.json — that file
-// is the single source of truth for job state (the wake worker reads and
-// writes it directly). The panel keeps NO copy of the job list: these two
-// contracts are the only bridge. readJobsFile hands the raw file content
-// to the actions; writeJobsFile replaces the file atomically (tmp +
-// rename, so a concurrent wake never reads a half-written file). All
-// parsing and merging lives in actions.ts; the handlers here only move
-// bytes.
-//
 // runSystemctl is the service-control bridge: it runs ONE systemctl verb
 // (enable/disable/start/stop) for one unit and re-reads that unit's
 // is-active / is-enabled state afterwards. The unit name is validated
@@ -50,9 +41,9 @@
 // applyScan path the agent task used.
 
 import { execFile } from "node:child_process";
-import { readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import {
 definePrivilegedContracts,
@@ -60,29 +51,10 @@ definePrivilegedHandlers,
 z,
 } from "@hatch/space-sdk";
 
-const JOBS_FILE = join(homedir(), "state", "heartbeat", "jobs.json");
-
 /** Host keeper that repairs dbus + the user-manager config link + user@0. */
 const KEEPER_PATH = "/usr/local/sbin/user-manager-keeper.sh";
 
 export const privileged = definePrivilegedContracts({
-  readJobsFile: {
-    request: z.object({}),
-    response: z.object({
-      // Raw file content, or null when the file is missing/unreadable.
-      content: z.string().nullable(),
-      // File mtime (ms epoch) — the panel shows it as the sync time.
-      mtimeMs: z.number().nullable(),
-    }),
-    capabilities: ["fs.read"],
-    timeoutMs: 15000,
-  },
-  writeJobsFile: {
-    request: z.object({ content: z.string() }),
-    response: z.object({ ok: z.literal(true), mtimeMs: z.number() }),
-    capabilities: ["fs.write"],
-    timeoutMs: 15000,
-  },
   runSystemctl: {
     request: z.object({
       scope: z.enum(["system", "user"]),
@@ -181,7 +153,7 @@ export const privileged = definePrivilegedContracts({
           version: z.string(),
           tags: z.array(z.string()),
           source: z.string(),
-          origin: z.enum(["platform", "user"]),
+          origin: z.enum(["platform", "user", "project"]),
         }),
       ),
       mcpServers: z.array(
@@ -215,24 +187,6 @@ export const privileged = definePrivilegedContracts({
 });
 
 export const privilegedHandlers = definePrivilegedHandlers(privileged, {
-  async readJobsFile() {
-    try {
-      const [content, st] = await Promise.all([
-        readFile(JOBS_FILE, "utf8"),
-        stat(JOBS_FILE),
-      ]);
-      return { content, mtimeMs: st.mtimeMs };
-    } catch {
-      return { content: null, mtimeMs: null };
-    }
-  },
-  async writeJobsFile(args) {
-    const tmp = join(dirname(JOBS_FILE), `.jobs.json.tmp-${process.pid}`);
-    await writeFile(tmp, args.content, "utf8");
-    await rename(tmp, JOBS_FILE);
-    const st = await stat(JOBS_FILE);
-    return { ok: true as const, mtimeMs: st.mtimeMs };
-  },
   async runSystemctl(args) {
     const empty = { status: "", enabled: "", error: "", userManagerDown: false };
     // Defense in depth: the action only passes names from the scanned
@@ -324,7 +278,7 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
   },
   async listUnitFiles() {
     // The two dirs the scan enumerates. The user dir is resolved via
-    // homedir() like JOBS_FILE; on this box /root/.config/systemd is a
+    // homedir(); on this box /root/.config/systemd is a
     // symlink to /home/hatch/.config/systemd, so either home lands on
     // the same unit files.
     const read = async (dir: string): Promise<string[] | null> => {
@@ -448,10 +402,11 @@ async function runSystemctlCmd(
 //   hooks: every JSON in ~/hooks/definitions/.
 //   ports: live `ss -tulnp` only — one row per socket, deduped on
 //     port+bind+protocol, sorted by numeric port.
-//   skills: BOTH roots — ~/workspace/custom-skills (origin 'user',
-//     YAML frontmatter) and /opt/muse/skills (origin 'platform', no
-//     frontmatter: name = first `# ` heading, description = first
-//     paragraph line after it).
+//   skills: THREE roots — ~/workspace/custom-skills (origin 'user',
+//     YAML frontmatter), ~/workspace/.agents/skills (origin 'project',
+//     project-level skills, same YAML frontmatter), and /opt/muse/skills
+//     (origin 'platform', no frontmatter: name = first `# ` heading,
+//     description = first paragraph line after it).
 //   mcp: BOTH roots, exactly like skills — every dir in
 //     ~/workspace/custom-connectors/ (origin 'user') and every dir in
 //     /opt/hatch/connectors/ (origin 'platform'), each parsed from its
@@ -548,9 +503,11 @@ function unquoteYaml(v: string): string {
 /**
  * Parses a SKILL.md YAML frontmatter block for the fields the panel
  * stores. Only the shapes these files actually use are handled:
- * single-line scalars (quoted or plain) for name/description/version/
- * source, and tags as a flow list `[a, b]` or a block list under a
- * `tags:` key at any nesting depth (metadata.hermes.tags).
+ * single-line scalars (quoted or plain) and block scalars (`>-` folded /
+ * `|` literal, e.g. the project-level tailscale skill's description) for
+ * name/description/version/source, and tags as a flow list `[a, b]` or a
+ * block list under a `tags:` key at any nesting depth
+ * (metadata.hermes.tags).
  */
 function parseSkillFrontmatter(content: string): {
   name: string;
@@ -569,11 +526,26 @@ function parseSkillFrontmatter(content: string): {
     const top = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
     if (top) {
       const key = top[1] ?? "";
-      const val = (top[2] ?? "").trim();
-      if (key === "name" && !out.name) out.name = unquoteYaml(val);
-      else if (key === "description" && !out.description) out.description = unquoteYaml(val);
-      else if (key === "version" && !out.version) out.version = unquoteYaml(val);
-      else if (key === "source" && !out.source) out.source = unquoteYaml(val);
+      let val = (top[2] ?? "").trim();
+      // Block scalar (`>-`, `>`, `|-`, `|`): the value is the indented
+      // lines that follow — folded joins them with spaces, literal keeps
+      // line breaks. Without this the stored value is the bare `>-`.
+      if (/^[>|][+-]?$/.test(val)) {
+        const folded = val.startsWith(">");
+        const parts: string[] = [];
+        for (let j = i + 1; j < lines.length; j++) {
+          const next = lines[j] ?? "";
+          if (next.trim() && !/^\s/.test(next)) break;
+          parts.push(next.trim());
+        }
+        val = parts.join(folded ? " " : "\n").trim();
+      } else {
+        val = unquoteYaml(val);
+      }
+      if (key === "name" && !out.name) out.name = val;
+      else if (key === "description" && !out.description) out.description = val;
+      else if (key === "version" && !out.version) out.version = val;
+      else if (key === "source" && !out.source) out.source = val;
       continue;
     }
     const tagLine = /^(\s*)tags:\s*(.*)$/.exec(line);
@@ -940,48 +912,53 @@ async function scanPorts(errors: string[]): Promise<
   return rows;
 }
 
-async function scanSkills(errors: string[]): Promise<
-  {
-    slug: string;
-    name: string;
-    description: string;
-    version: string;
-    tags: string[];
-    source: string;
-    origin: "platform" | "user";
-  }[]
-> {
-  const out: {
-    slug: string;
-    name: string;
-    description: string;
-    version: string;
-    tags: string[];
-    source: string;
-    origin: "platform" | "user";
-  }[] = [];
-  // (a) USER skills — YAML frontmatter.
-  const userRoot = await pickHomeDir("workspace/custom-skills");
-  let userDirs: string[] | null = null;
-  try {
-    const entries = await readdir(userRoot, { withFileTypes: true });
-    userDirs = entries
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-      .sort();
-  } catch (e) {
-    errors.push(
-      `skills (user): direktori tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
-    );
-  }
-  if (userDirs) {
-    for (const slug of userDirs) {
+type ScanSkillRow = {
+  slug: string;
+  name: string;
+  description: string;
+  version: string;
+  tags: string[];
+  source: string;
+  origin: "platform" | "user" | "project";
+};
+
+async function scanSkills(errors: string[]): Promise<ScanSkillRow[]> {
+  const out: ScanSkillRow[] = [];
+  // Dedup by slug across roots, first root wins (user → project →
+  // platform): api-and-interface-design lives in both custom-skills and
+  // .agents/skills, and counts once — as USER, so PROJECT shows the 9
+  // net-new project skills (KANBAN #12).
+  const seenSlugs = new Set<string>();
+  // (a) USER + PROJECT skills — both YAML frontmatter, same parse; only
+  // the root and the origin badge differ.
+  const frontmatterRoots: { rel: string; origin: "user" | "project" }[] = [
+    { rel: "workspace/custom-skills", origin: "user" },
+    { rel: "workspace/.agents/skills", origin: "project" },
+  ];
+  for (const { rel, origin } of frontmatterRoots) {
+    const root = await pickHomeDir(rel);
+    let dirs: string[] | null = null;
+    try {
+      const entries = await readdir(root, { withFileTypes: true });
+      dirs = entries
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+        .sort();
+    } catch (e) {
+      errors.push(
+        `skills (${origin}): direktori tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    if (!dirs) continue;
+    for (const slug of dirs) {
+      if (seenSlugs.has(slug)) continue;
       let content: string;
       try {
-        content = await readFile(join(userRoot, slug, "SKILL.md"), "utf8");
+        content = await readFile(join(root, slug, "SKILL.md"), "utf8");
       } catch {
         continue; // no SKILL.md — not a skill dir
       }
+      seenSlugs.add(slug);
       const fm = parseSkillFrontmatter(content);
       out.push({
         slug,
@@ -990,7 +967,7 @@ async function scanSkills(errors: string[]): Promise<
         version: fm?.version ?? "",
         tags: fm?.tags ?? [],
         source: fm?.source ?? "",
-        origin: "user",
+        origin,
       });
     }
   }
@@ -1010,12 +987,14 @@ async function scanSkills(errors: string[]): Promise<
   }
   if (platDirs) {
     for (const slug of platDirs) {
+      if (seenSlugs.has(slug)) continue;
       let content: string;
       try {
         content = await readFile(join(platRoot, slug, "SKILL.md"), "utf8");
       } catch {
         continue;
       }
+      seenSlugs.add(slug);
       const lines = content.split("\n");
       let name = slug;
       let headingIdx = -1;

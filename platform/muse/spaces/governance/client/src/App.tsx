@@ -538,7 +538,9 @@ function TruncText(props: {
           </span>
         ) : (
           <>
-            <span className="line-clamp-2 break-words leading-snug">{text}</span>
+            <span className="line-clamp-2 min-w-0 max-w-full break-words leading-snug">
+              {text}
+            </span>
             <span className="font-data mt-0.5 flex items-center gap-1 text-[10px] font-semibold tracking-wide text-[var(--accent-ink)] opacity-70 group-hover:opacity-100">
               <Maximize2 size={10} aria-hidden /> LIHAT PENUH
             </span>
@@ -567,7 +569,7 @@ function TruncText(props: {
 
 /* ---------------- Isi overlay info (!) / panduan (?) per menu ----------------
  * Teks-teks ini sebelumnya tampil sebagai paragraf permanen di halaman
- * (paragraf header panel, aturan papan KANBAN, penjelasan jobs.json,
+ * (paragraf header panel, aturan papan KANBAN,
  * keterangan kolom, petunjuk pemotongan teks) — isinya dipertahankan
  * lengkap, hanya dipindah ke overlay supaya tampilan utama bersih. */
 
@@ -630,10 +632,11 @@ function SectionGuide(props: {
     ),
     skills: (
       <p>
-        Skill yang terindeks dari dua asal: PLATFORM = /opt/muse/skills
+        Skill yang terindeks dari tiga asal: PLATFORM = /opt/muse/skills
         (bawaan platform), USER = ~/workspace/custom-skills (buatan
-        sendiri). TAGS berasal dari metadata frontmatter SKILL.md
-        masing-masing skill.
+        sendiri), PROJECT = ~/workspace/.agents/skills (level project).
+        TAGS berasal dari metadata frontmatter SKILL.md masing-masing
+        skill.
       </p>
     ),
     mcp: (
@@ -726,7 +729,8 @@ function SectionGuide(props: {
     skills: (
       <p>
         Pencarian mencakup slug / nama / deskripsi / tag, dan kata
-        "platform" atau "user" menyaring berdasarkan asal. Klik tag pada
+        "platform", "user", atau "project" menyaring berdasarkan asal.
+        Klik tag pada
         kartu untuk menyaring per tag; reset saringan tag dari baris
         ringkasan di atas daftar. Klik header kolom untuk mengurutkan; di
         tampilan tabel teks panjang dipotong — klik untuk lihat penuh di
@@ -1715,7 +1719,7 @@ function ApprovalsSection({
                   const v = e.target.value as KanbanColId;
                   if (v) transition(r, v);
                 }}
-                className="mt-1 w-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-[var(--text)]"
+                className="mt-1 w-full min-w-0 max-w-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-[var(--text)]"
                 style={{ borderRadius: "var(--radius)" }}
               >
                 <option value="">pilih kolom…</option>
@@ -1742,7 +1746,7 @@ function ApprovalsSection({
           background: selected.has(r.id) ? "var(--surface2)" : undefined,
         }}
       >
-        <td className={tdCompact}>
+        <td className={tdCompactWrapTop}>
           <input
             type="checkbox"
             aria-label={`Pilih: ${r.item}`}
@@ -1750,10 +1754,12 @@ function ApprovalsSection({
             onChange={() => toggle(r.id)}
           />
         </td>
-        <td className={`${tdCompact} font-data font-semibold text-[var(--dim)]`}>
+        <td
+          className={`${tdCompactWrapTop} font-data font-semibold text-[var(--dim)]`}
+        >
           #{r.id}
         </td>
-        <td className={`${tdTrunc} min-w-56 max-w-md`}>
+        <td className={`${tdTrunc} overflow-hidden`}>
           <div className="font-medium">
             <TruncText text={r.item} label={`Item #${r.id}`} lines={2} />
           </div>
@@ -1770,7 +1776,7 @@ function ApprovalsSection({
             {r.archived && archivedChip()}
           </div>
           {r.scope && (
-            <div className="font-data mt-1 max-w-72 text-[11px] text-[var(--dim)]">
+            <div className="font-data mt-1 min-w-0 text-[11px] text-[var(--dim)]">
               <TruncText text={r.scope} label={`Scope item #${r.id}`} lines={1} mono />
             </div>
           )}
@@ -1799,20 +1805,22 @@ function ApprovalsSection({
             </div>
           )}
         </td>
-        <td className={`${tdCompact} font-data text-[var(--dim)]`}>
+        <td className={`${tdCompactWrapTop} font-data text-[var(--dim)]`}>
           {kindLabel(r.kind)}
           {r.type ? ` · ${r.type}` : ""}
         </td>
-        <td className={`${tdCompact} font-data`}>{r.createdDate || "—"}</td>
-        <td className={`${tdCompact} font-data`}>
+        <td className={`${tdCompactWrapTop} font-data`}>
+          {r.createdDate || "—"}
+        </td>
+        <td className={`${tdCompactWrapTop} font-data`}>
           {r.deadlineDate || "—"}
           {deadlineMeta(r) && <div>{deadlineMeta(r)}</div>}
         </td>
-        <td className={`${tdCompact} font-data`}>
+        <td className={`${tdCompactWrapTop} font-data`}>
           {r.decidedAt ?? "—"}
           {autoArchiveMeta(r) && <div>{autoArchiveMeta(r)}</div>}
         </td>
-        <td className={`${tdTrunc} min-w-40 max-w-72`}>
+        <td className={`${tdTrunc} overflow-hidden`}>
           {editingNoteId === r.id ? (
             <NoteEditor
               value={noteDraft}
@@ -1866,10 +1874,15 @@ function ApprovalsSection({
             </button>
           )}
         </td>
-        <td className={`${tdCompactWrap} min-w-36`}>
+        <td className={`${tdCompactWrapTop} overflow-hidden`}>
           {r.method && (
             <div className="font-data text-[11px] text-[var(--dim)]">
-              metode: {r.method}
+              metode:
+              <TruncText
+                text={r.method}
+                label={`Metode item #${r.id}`}
+                lines={2}
+              />
             </div>
           )}
           {col === "approved" && returningId !== r.id && (
@@ -1906,7 +1919,7 @@ function ApprovalsSection({
                 const v = e.target.value as KanbanColId;
                 if (v) transition(r, v);
               }}
-              className="mt-1 w-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-[var(--text)]"
+              className="mt-1 w-full min-w-0 max-w-full border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-[var(--text)]"
               style={{ borderRadius: "var(--radius)" }}
             >
               <option value="">pilih kolom…</option>
@@ -2439,7 +2452,23 @@ function ApprovalsSection({
                       </p>
                     ) : (
                       <div className="overflow-x-auto overscroll-x-contain">
-                        <table className={tableCompactCls}>
+                        {/* table-fixed + colgroup yang sama di semua grup:
+                            lebar kolom konsisten antar grup status dan
+                            konten panjang (ITEM/CATATAN) tidak melebarkan
+                            kolom — teksnya dipotong TruncText, isi penuh
+                            dibuka lewat LIHAT PENUH. */}
+                        <table className="w-full min-w-[1080px] table-fixed border-collapse">
+                          <colgroup>
+                            <col style={{ width: 36 }} />
+                            <col style={{ width: 52 }} />
+                            <col style={{ width: "24%" }} />
+                            <col style={{ width: "10%" }} />
+                            <col style={{ width: "7.5%" }} />
+                            <col style={{ width: "8.5%" }} />
+                            <col style={{ width: "10.5%" }} />
+                            <col style={{ width: "18.5%" }} />
+                            <col style={{ width: "13%" }} />
+                          </colgroup>
                           <thead>
                             <tr className="border-b-2 border-[var(--border)]">
                               <th className={thCompact}>
@@ -2472,7 +2501,7 @@ function ApprovalsSection({
                               <th className={thCompact}>DEADLINE</th>
                               <th className={thCompact}>DIPUTUSKAN</th>
                               <th className={thCompact}>CATATAN</th>
-                              <th className={thCompact}>AKSI</th>
+                              <th className={thCompact}>ACTION</th>
                             </tr>
                           </thead>
                           <tbody>{cards.map((r) => renderTableRow(r))}</tbody>
@@ -2722,6 +2751,8 @@ const tdCompact = "whitespace-nowrap px-2 py-1.5 align-middle text-xs";
  * (line-clamp) sesuai ukuran sel dan isi penuhnya dibuka lewat overlay,
  * supaya baris tidak membengkak. */
 const tdCompactWrap = "px-2 py-1.5 align-middle text-xs break-words";
+/* Varian align-top untuk baris tabel KANBAN (selaras tdTrunc ITEM/CATATAN). */
+const tdCompactWrapTop = "px-2 py-1.5 align-top text-xs break-words";
 const tdTrunc = "px-2 py-1.5 align-top text-xs";
 const tableScrollCls = "mt-2 overflow-x-auto overscroll-x-contain";
 const tableCompactCls = "w-full min-w-[620px] border-collapse";
@@ -3381,7 +3412,7 @@ function SkillsSection({
     if (tag && !s.tags.includes(tag)) return false;
     if (
       q &&
-      !`${s.slug} ${s.name} ${s.description} ${s.tags.join(" ")}`
+      !`${s.slug} ${s.name} ${s.description} ${s.tags.join(" ")} ${s.origin}`
         .toLowerCase()
         .includes(q.toLowerCase())
     )
@@ -3402,7 +3433,9 @@ function SkillsSection({
   ]);
   if (state.skills.length === 0) return <EmptySnapshot what="skills" />;
   const platformCount = state.skills.filter((s) => s.origin === "platform").length;
-  /** PLATFORM = skill di /opt/muse/skills; USER = buatan sendiri di ~/workspace/custom-skills. */
+  const userCount = state.skills.filter((s) => s.origin === "user").length;
+  const projectCount = state.skills.filter((s) => s.origin === "project").length;
+  /** PLATFORM = /opt/muse/skills; USER = ~/workspace/custom-skills; PROJECT = ~/workspace/.agents/skills. */
   const originBadge = (s: State["skills"][number]) =>
     s.origin === "platform" ? (
       <span
@@ -3411,6 +3444,14 @@ function SkillsSection({
         title="Skill platform — /opt/muse/skills"
       >
         PLATFORM
+      </span>
+    ) : s.origin === "project" ? (
+      <span
+        className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
+        style={{ borderRadius: 3, borderColor: "var(--go)", color: "var(--go)" }}
+        title="Skill project — ~/workspace/.agents/skills"
+      >
+        PROJECT
       </span>
     ) : (
       <span
@@ -3425,7 +3466,7 @@ function SkillsSection({
     <div>
       <p className="font-data text-xs text-[var(--dim)]">
         {rows.length} dari {state.skills.length} skill terindeks · {platformCount} platform
-        {" "}· {state.skills.length - platformCount} user
+        {" "}· {userCount} user · {projectCount} project
         {tag && (
           <>
             {" "}· tag: <span className="text-[var(--accent-ink)]">{tag}</span>{" "}

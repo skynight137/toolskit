@@ -21,8 +21,8 @@
 // edit, no other interaction; every mutation stamps `updatedAt`, so
 // `updatedAt` is the last-activity instant — is archived automatically.
 // The check runs on every state load (getState) and on every refresh
-// path (refreshData scan save, heartbeat status sync, and the explicit
-// autoArchiveCheck action the heartbeat agent can call), never manually.
+// path (refreshData scan save, and the explicit autoArchiveCheck
+// action), never manually.
 // Rows idle < 7 days stay in EXECUTED/DECLINED. Auto-archived rows are
 // ordinary archived rows: restore (unarchiveApprovals) works as before.
 // APPROVALS.md was deleted once the panel became the record (2026-11-29);
@@ -34,20 +34,13 @@
 // applyScan path saveScan uses. No agent task is spawned for a refresh
 // (operator, 2026-12-01: "ini kan cuma Refresh, ngapain panggil agent" —
 // the old spawnTask scan took minutes; the direct scan lands in
-// seconds). refreshData is driven by the platform HEARTBEAT
-// (~/HEARTBEAT.md): at the end of each wake (every 30 min) the
-// heartbeat agent invokes refreshData and then reports its own run
-// status via saveHeartbeatStatus.
-// HEARTBEAT job state lives in ~/state/heartbeat/jobs.json — that FILE is
-// the single source of truth (operator decision 2026-12-01, reversing the
-// short-lived "panel is the truth" model). The panel keeps NO copy of the
-// job list: getState reads jobs.json on every load (via the privileged
-// readJobsFile bridge) and returns its jobs + lock; saveHeartbeatStatus
-// writes the reported state INTO jobs.json; setHeartbeatJobPaused flips
-// the one job's `paused` field in jobs.json. There is no override map and
-// no meta copy — if the panel and the file ever disagree, the file wins.
-// The wake worker reads/writes jobs.json directly. There is no
-// space-owned cron. Refresh never touches approvals.
+// seconds). refreshData is driven by the managed cron
+// space-governance-refresh-30m (every 30 min). Refresh never touches
+// approvals.
+// HEARTBEAT section REMOVED (2026-12-04): all 11 HEARTBEAT jobs moved
+// to Cron and jobs.json was retired as the job-state store, so the
+// panel's HEARTBEAT menu, the saveHeartbeatStatus / setHeartbeatJobPaused
+// actions, and the readJobsFile / writeJobsFile bridges are gone.
 // SERVICE EXISTENCE (2026-12-01): a service row is only real while its
 // unit FILE exists on disk. getState intersects the stored snapshot
 // with the live unit-file listing (privileged listUnitFiles: the same
@@ -99,10 +92,12 @@ const EXCLUDED_SKILL_SLUGS = new Set([
 ]);
 
 /**
- * Skill origin (operator rule, 2026-11-29): a skill is PLATFORM only when it
- * lives in /opt/muse/skills; everything scanned from
- * ~/workspace/custom-skills is a USER skill (buatan sendiri). The scan task
- * reports the origin per row; the UI badges from it — never from a slug list.
+ * Skill origin (operator rule, 2026-11-29; project added 2026-12-07,
+ * KANBAN #12): a skill is PLATFORM only when it lives in /opt/muse/skills;
+ * everything scanned from ~/workspace/custom-skills is a USER skill
+ * (buatan sendiri), and everything from ~/workspace/.agents/skills is a
+ * PROJECT skill (project-level). The scan reports the origin per row;
+ * the UI badges from it — never from a slug list.
  */
 
 /** Ports STATUS is only ever LISTEN or empty (operator rule). */
@@ -263,7 +258,7 @@ const stateResponse = z.object({
       version: z.string(),
       tags: z.array(z.string()),
       source: z.string(),
-      origin: z.enum(["platform", "user"]),
+      origin: z.enum(["platform", "user", "project"]),
     }),
   ),
   mcpServers: z.array(
@@ -300,25 +295,6 @@ const stateResponse = z.object({
     startedAt: z.string().nullable(),
   }),
   systemConnectorCount: z.number().nullable(),
-  heartbeat: z
-    .object({
-      syncedAt: z.string(),
-      running: z.boolean(),
-      runningSince: z.string().nullable(),
-      jobs: z.array(
-        z.object({
-          id: z.string(),
-          title: z.string(),
-          routine: z.string(),
-          task: z.string(),
-          lastRun: z.string().nullable(),
-          lastStatus: z.string(),
-          summary: z.string(),
-          paused: z.boolean(),
-        }),
-      ),
-    })
-    .nullable(),
 });
 
 /** "2026-11-29 17:47" in Asia/Jakarta for a decision stamp. */
@@ -459,128 +435,6 @@ async function autoArchiveStaleTerminal(ctx: Ctx): Promise<number> {
   return result.length;
 }
 
-type HeartbeatReport = {
-  running: boolean;
-  runningSince: string | null;
-  jobs: {
-    id: string;
-    title: string;
-    routine: string;
-    task: string;
-    lastRun: string | null;
-    lastStatus: string;
-    summary: string;
-    paused: boolean;
-  }[];
-};
-
-/**
- * Parses ~/state/heartbeat/jobs.json into a plain object, or null when
- * the content is missing or not a JSON object. File shape:
- * {version, timezone, created, note, running, running_since, jobs: [...]}.
- */
-function parseJobsFileObject(
-  content: string | null,
-): Record<string, unknown> | null {
-  if (!content) return null;
-  try {
-    const v: unknown = JSON.parse(content);
-    return typeof v === "object" && v !== null
-      ? (v as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Normalizes a parsed jobs.json object into the panel's report shape.
- * Per job: {id, title, routine, task, lastRun, lastStatus, summary,
- * paused}. Legacy job fields are still tolerated (name → id, schedule →
- * routine, lastStatus doubles as summary when no summary was written,
- * and a lastStatus starting with "paus" implies paused) so an older
- * file still renders.
- */
-function reportFromJobsFile(o: Record<string, unknown>): HeartbeatReport {
-  const jobsRaw = Array.isArray(o.jobs) ? o.jobs : [];
-  return {
-    running: o.running === true,
-    runningSince:
-      typeof o.running_since === "string"
-        ? o.running_since
-        : typeof o.runningSince === "string"
-          ? o.runningSince
-          : null,
-    jobs: jobsRaw.flatMap((j) => {
-        if (typeof j !== "object" || j === null) return [];
-        const r = j as Record<string, unknown>;
-        const id =
-          typeof r.id === "string" && r.id
-            ? r.id
-            : typeof r.name === "string"
-              ? r.name
-              : "";
-        if (!id) return [];
-        const lastStatus = typeof r.lastStatus === "string" ? r.lastStatus : "";
-        return [
-          {
-            id,
-            title: typeof r.title === "string" ? r.title : "",
-            routine:
-              typeof r.routine === "string"
-                ? r.routine
-                : typeof r.schedule === "string"
-                  ? r.schedule
-                  : "",
-            task: typeof r.task === "string" ? r.task : "",
-            lastRun: typeof r.lastRun === "string" ? r.lastRun : null,
-            lastStatus,
-            summary: typeof r.summary === "string" ? r.summary : lastStatus,
-            // Paused bila wake menandainya eksplisit (paused: true) atau
-            // lastStatus-nya diawali "paus" (legacy paused marker).
-            paused: r.paused === true || /^paus/i.test(lastStatus.trim()),
-          },
-        ];
-      }),
-  };
-}
-
-/**
- * In-memory cache of the last jobs.json read, keyed by the exact file
- * content: getState re-reads the file through the privileged bridge on
- * every load (the file is the authority — the panel keeps no copy of
- * the job list), and this only skips re-parsing bytes that did not
- * change. Panel writes (saveHeartbeatStatus / setHeartbeatJobPaused)
- * clear it, and a wake writing the file directly changes the content,
- * which also misses the cache.
- */
-let jobsFileCache: {
-  content: string;
-  report: HeartbeatReport | null;
-} | null = null;
-
-/**
- * Reads jobs.json via the privileged bridge and returns the normalized
- * report plus the file mtime (the panel's "sync" time — the last moment
- * anyone, wake or panel, wrote the state file).
- */
-async function readHeartbeat(
-  ctx: Ctx,
-): Promise<{ report: HeartbeatReport | null; mtimeMs: number | null }> {
-  const { content, mtimeMs } = await ctx.executePrivileged(
-    privileged.readJobsFile,
-    {},
-  );
-  if (content === null) return { report: null, mtimeMs };
-  if (jobsFileCache && jobsFileCache.content === content) {
-    return { report: jobsFileCache.report, mtimeMs };
-  }
-  const obj = parseJobsFileObject(content);
-  const report = obj ? reportFromJobsFile(obj) : null;
-  jobsFileCache = { content, report };
-  return { report, mtimeMs };
-}
-
 /**
  * Intersects service rows with the unit files that exist on disk right
  * now (listUnitFiles). A row survives only when its name is in the set
@@ -637,10 +491,6 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
     return b.createdDate.localeCompare(a.createdDate) || b.id - a.id;
   });
   const sysCount = metaMap.get("system_connector_count");
-  // HEARTBEAT job state comes straight from ~/state/heartbeat/jobs.json
-  // on every load — the file is the authority, the panel keeps no copy
-  // and merges no overrides over it.
-  const hb = await readHeartbeat(ctx);
   // SERVICE existence is a live filesystem fact, not a scan artifact:
   // intersect the stored snapshot with the unit files on disk right
   // now, so a deleted unit disappears on this load even when the last
@@ -714,7 +564,12 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
         version: r.version,
         tags: parseTags(r.tags),
         source: r.source,
-        origin: r.origin === "platform" ? ("platform" as const) : ("user" as const),
+        origin:
+          r.origin === "platform"
+            ? ("platform" as const)
+            : r.origin === "project"
+              ? ("project" as const)
+              : ("user" as const),
       })),
     mcpServers: mcps.map((r) => ({
       id: r.id,
@@ -740,18 +595,6 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
     scanError: metaMap.get("scan_error") || null,
     scan: scanStateFromMeta(metaMap),
     systemConnectorCount: sysCount ? Number(sysCount) || null : null,
-    heartbeat: hb.report
-      ? {
-          // "Synced" = the jobs.json mtime: the last write to the state
-          // file, whether by the wake worker or by this panel.
-          syncedAt: hb.mtimeMs
-            ? new Date(hb.mtimeMs).toISOString()
-            : new Date().toISOString(),
-          running: hb.report.running,
-          runningSince: hb.report.runningSince,
-          jobs: hb.report.jobs,
-        }
-      : null,
   };
 }
 
@@ -894,7 +737,7 @@ const scanPayload = z.object({
         version: z.string().max(100).default(""),
         tags: z.array(z.string().max(100)).max(50).default([]),
         source: z.string().max(300).default(""),
-        origin: z.enum(["platform", "user"]).default("user"),
+        origin: z.enum(["platform", "user", "project"]).default("user"),
       }),
     )
     .max(700),
@@ -1161,17 +1004,17 @@ async function runDirectScan(
   return {
     started: true,
     alreadyRunning: false,
-    message: `Scan selesai dalam ${secs} detik — snapshot baru sudah tersimpan. Pembaruan berkala tetap dijalankan HEARTBEAT platform tiap 30 menit (di akhir tiap wake).`,
+    message: `Scan selesai dalam ${secs} detik — snapshot baru sudah tersimpan. Pembaruan berkala tetap dijalankan cron terjadwal tiap 30 menit.`,
   };
 }
 
 export const Actions = {
   getState: defineAction({
     description:
-      "Returns the full governance state: approvals plus the latest scanned snapshots of services, hooks, ports, skills, MCP servers and cron jobs (definitions in ~/workspace/cron.d). The heartbeat section is read live from ~/state/heartbeat/jobs.json on every call — that file is the single source of truth for job state; the panel keeps no copy of the job list. The services list is additionally intersected with the unit files that exist on disk right now (listUnitFiles), so a service whose unit file was deleted never appears, even when the last completed scan still lists it.",
+      "Returns the full governance state: approvals plus the latest scanned snapshots of services, hooks, ports, skills, MCP servers and cron jobs (definitions in ~/workspace/cron.d). The services list is additionally intersected with the unit files that exist on disk right now (listUnitFiles), so a service whose unit file was deleted never appears, even when the last completed scan still lists it.",
     request: z.object({}),
     response: stateResponse,
-    privileged: [privileged.readJobsFile, privileged.listUnitFiles],
+    privileged: [privileged.listUnitFiles],
     async handler(ctx) {
       return loadState(ctx);
     },
@@ -1350,7 +1193,7 @@ export const Actions = {
 
   returnToPending: defineAction({
     description:
-      "Sends selected APPROVED approval rows back to PENDING when execution is stuck (e.g. operator browser share dropped, credentials needed, resource unavailable), stamping the mandatory reason into the row note and clearing the decision stamp. Only rows currently APPROVED (and not archived) transition; others are skipped and counted in `skipped`. PENDING is not terminal — the row can be approved again later. Callable by the panel and by the heartbeat agent.",
+      "Sends selected APPROVED approval rows back to PENDING when execution is stuck (e.g. operator browser share dropped, credentials needed, resource unavailable), stamping the mandatory reason into the row note and clearing the decision stamp. Only rows currently APPROVED (and not archived) transition; others are skipped and counted in `skipped`. PENDING is not terminal — the row can be approved again later. Callable by the panel.",
     request: z.object({
       ids: z.array(z.number().int().positive()).min(1).max(200),
       note: z.string().trim().min(1).max(4000),
@@ -1510,7 +1353,7 @@ export const Actions = {
 
   autoArchiveCheck: defineAction({
     description:
-      "Runs the auto-archive sweep: approval rows in a terminal status (EXECUTED or DECLINED) with no action for 7 days or more (no status change, note edit, or other interaction — measured from updatedAt) are moved to ARCHIVED automatically. Rows idle less than 7 days stay in EXECUTED/DECLINED. The same sweep also runs on every getState load and on the refresh paths (saveScan, saveHeartbeatStatus), so the heartbeat agent may call this directly on wake as its periodic check. Archived rows can still be restored via unarchiveApprovals. Returns how many rows were archived by this run.",
+      "Runs the auto-archive sweep: approval rows in a terminal status (EXECUTED or DECLINED) with no action for 7 days or more (no status change, note edit, or other interaction — measured from updatedAt) are moved to ARCHIVED automatically. Rows idle less than 7 days stay in EXECUTED/DECLINED. The same sweep also runs on every getState load and on the refresh path (saveScan). Archived rows can still be restored via unarchiveApprovals. Returns how many rows were archived by this run.",
     request: z.object({}),
     response: z.object({ archived: z.number() }),
     async handler(ctx) {
@@ -1540,7 +1383,7 @@ export const Actions = {
 
   refreshData: defineAction({
     description:
-      "Runs a fresh scan of the live box RIGHT NOW, synchronously — no agent task is spawned. The privileged scanHost bridge collects the snapshot directly on the host (systemd system+user units with Description/status/user/enabled from the units themselves — user = the unit's User= directive, else root for system units and the user-manager owner's account for user units, enabled = the is-enabled unit file state — hook definitions, live `ss -tulnp` sockets for ports, SKILL.md frontmatter/headings for both skill roots, connector dirs) after first running the host user-manager keeper (/usr/local/sbin/user-manager-keeper.sh) when user@0 is down, and the snapshot is saved through applyScan before this action returns — a refresh takes seconds. Scan bookkeeping lives in meta (scan_status/scan_started_at, exposed by getState as `scan`): refreshData stamps 'running' when the scan starts and applyScan flips it to 'done'; a 'running' scan older than 3 minutes counts as failed (the scan died without saving) and no longer blocks a new scan. When a scan is already running, refreshData returns started=true with alreadyRunning=true instead of starting a duplicate — the caller waits for that scan's snapshot. The scan snapshot never touches approvals, but the refresh cycle is an auto-archive check point: terminal approvals idle 7+ days are archived by the sweep in applyScan/saveHeartbeatStatus/getState (or call autoArchiveCheck directly). Driven by the platform HEARTBEAT: the heartbeat agent invokes this at the end of each wake (every 30 min), then reports its run status via saveHeartbeatStatus. The panel's Refresh button also invokes this to force a fresh scan of the whole panel on demand; the same Refresh re-reads the heartbeat jobs (jobs.json, read live by getState) and the KANBAN approvals (panel DB, re-read by getState) so every section shows current data once the new snapshot lands.",
+      "Runs a fresh scan of the live box RIGHT NOW, synchronously — no agent task is spawned. The privileged scanHost bridge collects the snapshot directly on the host (systemd system+user units with Description/status/user/enabled from the units themselves — user = the unit's User= directive, else root for system units and the user-manager owner's account for user units, enabled = the is-enabled unit file state — hook definitions, live `ss -tulnp` sockets for ports, SKILL.md frontmatter/headings for both skill roots, connector dirs) after first running the host user-manager keeper (/usr/local/sbin/user-manager-keeper.sh) when user@0 is down, and the snapshot is saved through applyScan before this action returns — a refresh takes seconds. Scan bookkeeping lives in meta (scan_status/scan_started_at, exposed by getState as `scan`): refreshData stamps 'running' when the scan starts and applyScan flips it to 'done'; a 'running' scan older than 3 minutes counts as failed (the scan died without saving) and no longer blocks a new scan. When a scan is already running, refreshData returns started=true with alreadyRunning=true instead of starting a duplicate — the caller waits for that scan's snapshot. The scan snapshot never touches approvals, but the refresh cycle is an auto-archive check point: terminal approvals idle 7+ days are archived by the sweep in applyScan/getState (or call autoArchiveCheck directly). Driven by the managed cron space-governance-refresh-30m, which invokes this every 30 min. The panel's Refresh button also invokes this to force a fresh scan of the whole panel on demand; the same Refresh re-reads the KANBAN approvals (panel DB, re-read by getState) so every section shows current data once the new snapshot lands.",
     request: z.object({}),
     response: z.object({
       started: z.boolean(),
@@ -1614,148 +1457,6 @@ export const Actions = {
         status,
         enabled,
       };
-    },
-  }),
-
-  saveHeartbeatStatus: defineAction({
-    description:
-      "Writes the HEARTBEAT run-status report INTO ~/state/heartbeat/jobs.json (called by the platform heartbeat agent at the end of each wake): running lock plus per-job {id, title, routine, task, lastRun, lastStatus, summary, paused} — title/routine/task from the HEARTBEAT.md due table (Id | Title | Routine | Task), routine = the job's fixed schedule, task = what the job does, summary = one concise line on the last run's result. Send the FULL job array — active and paused jobs alike; paused jobs carry paused: true. Legacy fields name/schedule are still accepted as aliases for id/routine. jobs.json is the single source of truth for job state: this action replaces the file's running/running_since/jobs (preserving its version/timezone/created/note header) and getState reads the same file back — the panel stores no separate copy. Does not touch approvals or the snapshot tables.",
-    request: z.object({
-      running: z.boolean().default(false),
-      runningSince: z.string().max(80).nullable().default(null),
-      jobs: z
-        .array(
-          z.object({
-            id: z.string().min(1).max(200).optional(),
-            // Legacy alias for id (pre-2026-12-01 payloads).
-            name: z.string().min(1).max(200).optional(),
-            title: z.string().max(300).default(""),
-            routine: z.string().max(200).default(""),
-            // Legacy alias for routine.
-            schedule: z.string().max(200).optional(),
-            task: z.string().max(2000).default(""),
-            lastRun: z.string().max(80).nullable().default(null),
-            lastStatus: z.string().max(4000).default(""),
-            summary: z.string().max(2000).default(""),
-            paused: z.boolean().default(false),
-          }),
-        )
-        .max(100),
-    }),
-    response: z.object({ saved: z.literal(true) }),
-    privileged: [privileged.readJobsFile, privileged.writeJobsFile],
-    async handler(ctx, args): Promise<{ saved: true }> {
-      // Refresh-path auto-archive check (heartbeat wake = periodic check).
-      await autoArchiveStaleTerminal(ctx);
-      const jobs = args.jobs.flatMap((j) => {
-        const id = j.id ?? j.name;
-        if (!id) return [];
-        return [
-          {
-            id,
-            title: j.title,
-            routine: j.routine || j.schedule || "",
-            task: j.task,
-            lastRun: j.lastRun,
-            lastStatus: j.lastStatus,
-            summary: j.summary,
-            paused: j.paused,
-          },
-        ];
-      });
-      // Write into jobs.json itself — the file is the authority. The
-      // existing header (version/timezone/created/note and any other
-      // top-level fields) is preserved; only the lock + jobs are
-      // replaced with what this report carries.
-      const { content } = await ctx.executePrivileged(
-        privileged.readJobsFile,
-        {},
-      );
-      const existing = parseJobsFileObject(content);
-      const fileObj: Record<string, unknown> = {
-        ...(existing ?? {}),
-        version:
-          typeof existing?.version === "number" ? existing.version : 2,
-        timezone:
-          typeof existing?.timezone === "string"
-            ? existing.timezone
-            : "Asia/Jakarta",
-        created:
-          typeof existing?.created === "string"
-            ? existing.created
-            : new Date().toISOString(),
-        note:
-          typeof existing?.note === "string"
-            ? existing.note
-            : "Single source of truth for heartbeat jobs. Governance (Space) reads/parses this file and writes back pause/resume here; it keeps NO separate copy. Wake reads/writes this file directly.",
-        running: args.running,
-        running_since: args.runningSince,
-        jobs,
-      };
-      await ctx.executePrivileged(privileged.writeJobsFile, {
-        content: `${JSON.stringify(fileObj, null, 2)}\n`,
-      });
-      jobsFileCache = null;
-      ctx.invalidateQueries();
-      return { saved: true as const };
-    },
-  }),
-
-  setHeartbeatJobPaused: defineAction({
-    description:
-      "Pauses or resumes one HEARTBEAT job (paused: true = PAUSE, false = resume), keyed by the job's id (the `name` field is still accepted as a legacy alias for id). The change is written straight into ~/state/heartbeat/jobs.json — the job's `paused` field in the file is updated in place and every other field/job is preserved — because jobs.json is the single source of truth: the wake worker reads the same file, so a panel pause/resume takes effect for the next wake with no second copy to drift. Fails when jobs.json is unreadable or the job id is not in the file.",
-    request: z.object({
-      id: z.string().min(1).max(200).optional(),
-      // Legacy alias for id.
-      name: z.string().min(1).max(200).optional(),
-      paused: z.boolean(),
-    }),
-    response: z.object({ ok: z.literal(true), paused: z.boolean() }),
-    privileged: [privileged.readJobsFile, privileged.writeJobsFile],
-    async handler(
-      ctx,
-      args,
-    ): Promise<{ ok: true; paused: boolean }> {
-      const jobId = args.id ?? args.name;
-      if (!jobId) throw new Error("setHeartbeatJobPaused: id wajib diisi.");
-      const { content } = await ctx.executePrivileged(
-        privileged.readJobsFile,
-        {},
-      );
-      const obj = parseJobsFileObject(content);
-      if (!obj) {
-        throw new Error(
-          "setHeartbeatJobPaused: ~/state/heartbeat/jobs.json tidak bisa dibaca.",
-        );
-      }
-      const jobsRaw = Array.isArray(obj.jobs) ? obj.jobs : [];
-      let found = false;
-      // Raw job objects are mapped through untouched except the target
-      // job's `paused` field, so any extra fields in the file survive.
-      obj.jobs = jobsRaw.map((j) => {
-        if (typeof j !== "object" || j === null) return j;
-        const r = j as Record<string, unknown>;
-        const id =
-          typeof r.id === "string"
-            ? r.id
-            : typeof r.name === "string"
-              ? r.name
-              : "";
-        if (id !== jobId) return j;
-        found = true;
-        return { ...r, paused: args.paused };
-      });
-      if (!found) {
-        throw new Error(
-          `setHeartbeatJobPaused: job ${jobId} tidak ditemukan di jobs.json.`,
-        );
-      }
-      await ctx.executePrivileged(privileged.writeJobsFile, {
-        content: `${JSON.stringify(obj, null, 2)}\n`,
-      });
-      jobsFileCache = null;
-      ctx.invalidateQueries();
-      return { ok: true as const, paused: args.paused };
     },
   }),
 

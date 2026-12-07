@@ -89,8 +89,9 @@ export const skills = sqliteTable("skills", {
   version: text("version").notNull().default(""),
   tags: text("tags").notNull().default("[]"),
   source: text("source").notNull().default(""),
-  // 'platform' = /opt/muse/skills; 'user' = ~/workspace/custom-skills.
-  origin: text("origin", { enum: ["platform", "user"] })
+  // 'platform' = /opt/muse/skills; 'user' = ~/workspace/custom-skills;
+  // 'project' = ~/workspace/.agents/skills (project-level skills).
+  origin: text("origin", { enum: ["platform", "user", "project"] })
     .notNull()
     .default("user"),
 });

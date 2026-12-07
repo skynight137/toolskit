@@ -201,6 +201,18 @@ INSTALL_TOUR_VENV="${INSTALL_TOUR_VENV:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
 TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (one lane per VM; muse/ibox only)
 DOCTOR="${DOCTOR:-false}"
+# --clean state (mirrors repl/common.sh). The ${VAR:-default} form matters:
+# the muse arg parser runs BEFORE this file is sourced, so a parser-set
+# CLEAN/CLEAN_TARGET/YES must survive — an unconditional assignment would
+# wipe it. CLEAN_TARGET empty means a bare --clean, which the profile
+# rejects (no pick-menu here). _BACKUPS_TAKEN / _CLEAN_SKIPPED /
+# CLEAN_TOOLS are the accumulator arrays clean() reads — they must exist
+# (set -u) even though this profile never opens the menu that fills
+# CLEAN_TOOLS.
+CLEAN="${CLEAN:-false}"
+CLEAN_TARGET="${CLEAN_TARGET:-}"
+YES="${YES:-false}"
+_BACKUPS_TAKEN=() _CLEAN_SKIPPED=() CLEAN_TOOLS=()
 # Install failures accumulated by run_install_step (multi-tool runs).
 # One broken tool must not abort the rest of the run — see run_install_step.
 _INSTALL_FAILURES=()
@@ -293,10 +305,12 @@ install_fail_summary() {
 
 # Muse tool dispatcher ──────────────────────────────────────────────────────
 # The muse counterpart of cli.sh main()'s install portion: no interactive
-# menu (profile-muse.sh has its own phase picker), no --clean/--fix (not
+# menu (profile-muse.sh has its own phase picker), no --fix (not
 # implemented for muse yet), no replit writers (write_replit_env /
 # write_replit_bashrc early-return when REPLIT_MODE != true, so only
-# write_bashrc is registered here). ensure_libatomic is NOT called: it
+# write_bashrc is registered here). --clean IS wired (profile-muse.sh
+# dispatches it before this runs: explicit target required, no pick-menu).
+# ensure_libatomic is NOT called: it
 # scans the Replit /nix/store lib pool — on muse the node tarball loads
 # against the system libatomic and the probe in install_node is the gate.
 any_tool_requested() {

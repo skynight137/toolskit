@@ -16,8 +16,10 @@
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
 #   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --opencode | --qbittorrent | --java | --ollama | --moli | --tor | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --all
+#   bash install.sh --machine ibox --clean <tool> | --clean all
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
-#    --openssh is opt-in, never part of the default)
+#    --openssh is opt-in, never part of the default or --all)
 #
 # Flags (namespaced per component — the fmjs pattern: the phase flag is
 # the bare namespace, its options carry the prefix):
@@ -50,6 +52,18 @@
 #   --podman             install static Podman (pinned $PODMAN_VERSION + keeper; detect-and-reuse)
 #   --android-tools      install Android SDK toolchain (latest: cmdline-tools + platform android-37.0 + build-tools 37.0.0 + platform-tools; detect-and-reuse; needs ~5 GB in $WORKSPACE)
 #   --android            alias for --android-tools
+#   --all                install every tool phase + the base setup
+#                        (ts, node, fmjs, ts-connect + all --<tool> lanes).
+#                        --openssh and --ts-ssh are NOT part of --all.
+#   --clean <tool>       remove one tool (binaries + payload + wiring).
+#                        Valid targets: all, android-tools, java, uv, node,
+#                        oc, opencode, ollama, claude, hermes, camofox,
+#                        moli, hermes-chromium, rclone, qbt, aria2, ffmpeg,
+#                        cloudflared, tailscale, sshx. Bare --clean needs
+#                        an explicit target (no pick-menu on ibox).
+#   --clean all          wipe the entire toolchain (binaries + payload +
+#                        env wiring). Same as --clean --all.
+#   --help               print this usage and exit.
 #
 # Deliberately NOT wired on ibox (step 3 review, 2026-12-07):
 #   bin/root   shared modules (platform/_common/), not tools — already
@@ -155,8 +169,7 @@ record_tool_path_dirs() {
   done
 }
 wire_tool() {
-  # Ownership map for --clean (not implemented for ibox yet); record it
-  # anyway so a future clean can resolve line owners.
+  # Ownership map for --clean; record it so clean can resolve line owners.
   local tool="$1"; shift
   local item
   for item in "$@"; do
@@ -164,6 +177,34 @@ wire_tool() {
     [[ -n "${_WIRE_OWNER[$item]:-}" ]] && _WIRE_OWNER["$item"]+="," || true
     _WIRE_OWNER["$item"]+="$tool"
   done
+}
+
+seed_tool_wiring() {
+  # Static ownership registrations (mirrors the wire_tool calls in the
+  # install functions) so --clean can resolve line owners without
+  # running an installer. wire_tool is an idempotent map assignment.
+  # Same shape as muse/repl common.sh seed_tool_wiring, adapted to the
+  # ibox paths (no repl $WORKSPACE/node_modules/.bin entry, no
+  # hermes-chromium AGENT_BROWSER_EXECUTABLE_PATH re-derivation).
+  wire_tool uv UV_PYTHON_DOWNLOADS UV_PYTHON_PREFERENCE PYTHONPATH -- "$XDG_BIN_HOME"
+  wire_tool android JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS -- "$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
+  wire_tool node NODE_DIR npm_config_prefix "${_TLS_ENV_VARS[@]}" -- "$NODE_DIR/bin" "$XDG_BIN_HOME"
+  wire_tool opencode OPENCODE_CONFIG_DIR -- "$XDG_BIN_HOME"
+  wire_tool ollama OLLAMA_INSTALL_DIR OLLAMA_MODELS -- "$XDG_BIN_HOME"
+  wire_tool claude CLAUDE_CONFIG_DIR -- "$XDG_BIN_HOME"
+  wire_tool hermes HERMES_HOME HERMES_MANAGED_DIR -- "$XDG_BIN_HOME" "$HERMES_LAUNCHER_DIR"
+  wire_tool rclone -- "$XDG_BIN_HOME"
+  wire_tool qbt -- "$XDG_BIN_HOME"
+  wire_tool aria2 -- "$XDG_BIN_HOME"
+  wire_tool ffmpeg -- "$XDG_BIN_HOME"
+  wire_tool 7z -- "$XDG_BIN_HOME"
+  wire_tool cloudflared -- "$XDG_BIN_HOME"
+  wire_tool tailscale TS_DATA_DIR TS_STATE_DIR TS_SOCKET TS_LOG -- "$XDG_BIN_HOME"
+  wire_tool sshx -- "$XDG_BIN_HOME"
+  wire_tool camofox CAMOUFOX_INSTALL_DIR -- "$XDG_BIN_HOME"
+  wire_tool moli MOLI_HOME MOLI_BIN -- "$XDG_BIN_HOME"
+  wire_tool tor TOR_HOME TOR_BIN_DIR -- "$TOR_BIN_DIR"
+  wire_tool hermes-chromium -- "$XDG_BIN_HOME"
 }
 
 _SETUP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -180,6 +221,8 @@ source "$_COMMON_DIR/core.sh"     # step/ok/skip/warn/die, need_cmd
 source "$_COMMON_DIR/versions.sh" # shared pins (NODE_MAJOR, TS_VERSION, ...)
 source "$_COMMON_DIR/bin.sh"      # symlink_bins
 source "$_COMMON_DIR/rc.sh"       # record_tool_path_dirs / wire_tool (node lane)
+source "$_COMMON_DIR/root.sh"     # install manifest (manifest_sweep, used by clean)
+source "$_COMMON_DIR/cleanup.sh"  # per-tool cleanup (--clean)
 source "$_TOOLS_DIR/node.sh"      # install_node (fallback when no system node)
 source "$_TOOLS_DIR/uv.sh"        # install_uv
 source "$_TOOLS_DIR/7z.sh"        # install_7z
@@ -207,7 +250,18 @@ if [[ $EUID -eq 0 ]]; then SUDO=""; else
 fi
 
 TS_HOSTNAME="$(hostname)"
-TS_SSH=0 VERIFY=0 SELECTED=0
+TS_SSH=0 VERIFY=0 SELECTED=0 DO_ALL=0 DO_ALL=0
+# --clean state (mirrors repl/common.sh): CLEAN_TARGET empty means a bare
+# --clean, which this profile rejects (no pick-menu here); an explicit
+# target ('all' or a tool name) runs confirm_clean + clean and exits.
+# _BACKUPS_TAKEN / _CLEAN_SKIPPED / CLEAN_TOOLS are the accumulator arrays
+# clean() reads — they must exist (set -u) even though this profile never
+# opens the menu that fills CLEAN_TOOLS.
+CLEAN=false CLEAN_TARGET="" YES=false
+_BACKUPS_TAKEN=() _CLEAN_SKIPPED=() CLEAN_TOOLS=()
+# TLS CA env var names the node lane owns in the rc block (seed_tool_wiring
+# expands this; empty here — the ibox node installer registers none).
+_TLS_ENV_VARS=()
 # WORKSPACE is the general box pattern (~/workspace); create it when
 # missing (user rule 2026-12-08). The Android lane needs it for the
 # disk check and local.properties. It can be root-owned (created by an
@@ -252,6 +306,29 @@ while [[ $# -gt 0 ]]; do
     --podman)      DO_PODMAN=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
+    --all)         DO_ALL=1; SELECTED=1; shift ;;
+    -c|--clean)
+      CLEAN=true
+      # Optional target: 'all' (or --all) = full wipe, a tool name =
+      # single tool. No target (bare --clean) leaves CLEAN_TARGET empty
+      # and the dispatch below rejects it (no pick-menu on ibox).
+      if [[ $# -gt 1 ]]; then
+        case "$2" in
+          all|--all) CLEAN_TARGET="all"; shift 2 ;;
+          -y|--yes)  shift ;;  # consumed by the loop on the next pass
+          -*)        die "--clean takes 'all' or a tool target: use '--clean <target> <flags>' (got '$2' after --clean)" ;;
+          *)         CLEAN_TARGET="$2"; shift 2 ;;
+        esac
+      else
+        shift
+      fi
+      ;;
+    -y|--yes)      YES=true; shift ;;
+    --help)
+      # Print the header comment (everything up to the first code line).
+      awk '/^set -euo pipefail/{exit} {print}' "${BASH_SOURCE[0]}"
+      exit 0
+      ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
     --fmjs-port)   FMJS_PORT="$2"; shift 2 ;;
     --verify)      VERIFY=1; shift ;;
@@ -262,12 +339,31 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --opencode, --qbittorrent, --java, --android-tools, --ollama, --moli, --tor, --camofox, --hermes, --podman, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --opencode, --qbittorrent, --java, --android-tools, --ollama, --moli, --tor, --camofox, --hermes, --podman, --fmjs, --openssh, --ts-connect, --all)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
 if [[ $DO_OPENSSH -eq 1 && $TS_SSH -eq 1 ]]; then
   die "--openssh and --ts-ssh are mutually exclusive (one SSH lane per VM)"
+fi
+# --clean is terminal and exclusive: it removes, never installs. It must
+# not run alongside --verify or any install phase flag, and a bare
+# --clean needs an explicit target — there is no pick-menu on ibox (the
+# repl menu lives in ui_menu.sh; ibox runs non-interactively via
+# instabox exec, so a menu would never open here anyway).
+if [[ "$CLEAN" == true ]]; then
+  [[ $VERIFY -eq 1 ]] && die "--clean and --verify are mutually exclusive"
+  [[ $SELECTED -gt 0 ]] && die "--clean is exclusive — do not combine it with install phase flags"
+  [[ -z "$CLEAN_TARGET" ]] && die "bare --clean needs an explicit target: '--clean all -y' to wipe everything, '--clean <tool>' for one tool"
+  confirm_clean
+  clean
+  exit 0
+fi
+# --all: every tool phase + the base setup. --openssh and --ts-ssh are
+# deliberately NOT part of --all (opt-in SSH lanes, mutually exclusive).
+if [[ $DO_ALL -eq 1 ]]; then
+  DO_TS=1; DO_NODE=1; DO_FMJS=1; DO_TS_CONNECT=1
+  DO_UV=1; DO_7Z=1; DO_RCLONE=1; DO_FFMPEG=1; DO_CLOUDFLARED=1; DO_SSHX=1; DO_ARIA2C=1; DO_CLAUDE=1; DO_OPENCODE=1; DO_QBITTORRENT=1; DO_JAVA=1; DO_ANDROID=1; DO_OLLAMA=1; DO_MOLI=1; DO_TOR=1; DO_CAMOFOX=1; DO_HERMES=1; DO_PODMAN=1
 fi
 if [[ $SELECTED -eq 0 ]]; then
   DO_TS=1; DO_NODE=1; DO_FMJS=1; DO_TS_CONNECT=1

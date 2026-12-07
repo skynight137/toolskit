@@ -54,6 +54,10 @@
 #   bash install.sh --connect --ssh       as above, plus enable Tailscale SSH
 #                                     (\`tailscale set --ssh\`) on the node
 #   bash install.sh --verify            read-only status
+#   bash install.sh --all               install every tool
+#   bash install.sh --clean <tool>      remove one tool (binaries + payload
+#                                     + wiring); --clean all wipes all
+#   bash install.sh --help              print usage
 #   bash install.sh --start-sshd        start the connect sshd (only if down)
 #   bash install.sh --start-ts          start the node (only if down) + connect
 #   bash install.sh --loop              run the reverse loop (hop; foreground)
@@ -150,6 +154,49 @@ while [[ $# -gt 0 ]]; do
     -cx|--camofox) INSTALL_CAMOFOX=true; SELECTED=1; shift ;;
     --tour-venv) INSTALL_TOUR_VENV=true; SELECTED=1; shift ;;
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
+    -c|--clean)
+      CLEAN=true
+      # Optional target: 'all' (or --all) = full wipe, a tool name =
+      # single tool. No target (bare --clean) leaves CLEAN_TARGET empty
+      # and the dispatch below rejects it (no pick-menu on muse).
+      # NOTE: the parser runs before core.sh is sourced, so errors here
+      # use echo + exit 2, not die.
+      if [[ $# -gt 1 ]]; then
+        case "$2" in
+          all|--all) CLEAN_TARGET="all"; shift 2 ;;
+          -y|--yes) shift ;;
+          -*) echo "--clean takes 'all' or a tool target: use '--clean <target> <flags>' (got '$2' after --clean)" >&2; exit 2 ;;
+          *) CLEAN_TARGET="$2"; shift 2 ;;
+        esac
+      else
+        shift
+      fi
+      ;;
+    -y|--yes) YES=true; shift ;;
+    --help)
+      cat <<'USAGE'
+Usage (muse — remote-access stack + tools):
+  bash install.sh --machine muse [--user <name>] [--peer <ip>]
+  bash install.sh --machine muse --sshd | --tailscale | --connect [--ssh]
+  bash install.sh --machine muse --node | --uv | --opencode | --ollama |
+      --claude | --hermes | --rclone | --qbt | --aria2 | --ffmpeg | --7z |
+      --cloudflared | --tailscale | --sshx | --podman | --java |
+      --android-tools | --moli | --camofox | --tour-venv | --tor
+  bash install.sh --machine muse --all
+  bash install.sh --machine muse --clean <tool> | --clean all
+  bash install.sh --machine muse --verify | --doctor | --menu |
+      --start-sshd | --start-ts | --loop | --check-reverse
+  --all         install every tool
+  --clean <tool> remove one tool (binaries + payload + wiring).
+                Valid targets: all, android-tools, java, uv, node, oc,
+                opencode, ollama, claude, hermes, camofox, moli,
+                hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared,
+                tailscale, sshx. Bare --clean needs an explicit target
+                (no pick-menu on muse).
+  --clean all   wipe the entire toolchain. Same as --clean --all.
+USAGE
+      exit 0
+      ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
     --connect) DO_CONNECT=1; SELECTED=1; shift ;;
@@ -183,6 +230,8 @@ source "$_SETUP_DIR/common.sh"  # muse-only env/paths/wiring (not loaded under r
 source "$_COMMON_DIR/bin.sh"
 source "$_COMMON_DIR/rc.sh"  # writers only under muse (replit writers early-return)
 source "$_COMMON_DIR/fix.sh"  # _parse_shell_init (the doctor's hermes shell_init check needs it; repl sources it too)
+source "$_COMMON_DIR/root.sh"  # install manifest (manifest_sweep, used by clean)
+source "$_COMMON_DIR/cleanup.sh"  # per-tool cleanup (--clean)
 source "$_COMMON_DIR/doctor.sh"
 source "$_TOOLS_DIR/uv.sh"
 source "$_TOOLS_DIR/node.sh"
@@ -674,6 +723,22 @@ and can read the stack .env (the tailnet auth key) and the client
 private key in the ssh store. The fleet-proven isolated setup is
 --user runner; choose root only when you accept that exposure.
 WARN
+fi
+
+# --clean is terminal and exclusive: it removes, never installs. No
+# pick-menu on muse — the repl menu lives in ui_menu.sh, whose
+# interactive_menu / _MENU_ITEMS / _menu_draw / _menu_read_key would
+# clobber this profile's own phase picker (same names, profile-muse.sh
+# ~1070), so a bare --clean needs an explicit target. Runs before
+# --verify / menu / install dispatch.
+if [[ "${CLEAN:-false}" == true ]]; then
+  [[ $VERIFY -eq 1 ]] && die "--clean and --verify are mutually exclusive"
+  [[ $SELECTED -gt 0 ]] && die "--clean is exclusive — do not combine it with install phase flags"
+  [[ $DO_MENU -eq 1 ]] && die "--clean and --menu are mutually exclusive"
+  [[ -z "${CLEAN_TARGET:-}" ]] && die "bare --clean needs an explicit target: '--clean all -y' to wipe everything, '--clean <tool>' for one tool"
+  confirm_clean
+  clean
+  exit 0
 fi
 
 if [[ $VERIFY -eq 1 ]]; then

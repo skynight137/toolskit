@@ -313,6 +313,8 @@ any_tool_requested() {
   [[ "${INSTALL_TAILSCALE:-false}" == true ]] && return 0
   [[ "${INSTALL_SSHX:-false}" == true ]] && return 0
   [[ "${INSTALL_PODMAN:-false}" == true ]] && return 0
+  [[ "${INSTALL_JAVA:-false}" == true ]] && return 0
+  [[ "${INSTALL_TOUR_VENV:-false}" == true ]] && return 0
   [[ "${DOCTOR:-false}" == true ]] && return 0
   return 1
 }

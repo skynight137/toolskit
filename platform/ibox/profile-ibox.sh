@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -32,6 +32,7 @@
 #   --node               install Node.js (detect-and-reuse)
 #   --uv                 install uv, the Python package/runtime manager
 #                        (pinned $UV_VERSION; detect-and-reuse)
+#   --7z                 install 7-Zip (pinned $SEVENZ_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -125,6 +126,7 @@ source "$_COMMON_DIR/bin.sh"      # symlink_bins
 source "$_COMMON_DIR/rc.sh"       # record_tool_path_dirs / wire_tool (node lane)
 source "$_TOOLS_DIR/node.sh"      # install_node (fallback when no system node)
 source "$_TOOLS_DIR/uv.sh"        # install_uv
+source "$_TOOLS_DIR/7z.sh"        # install_7z
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -134,7 +136,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -145,6 +147,7 @@ while [[ $# -gt 0 ]]; do
     --ts)          DO_TS=1; SELECTED=1; shift ;;
     --node)        DO_NODE=1; SELECTED=1; shift ;;
     --uv)          DO_UV=1; SELECTED=1; shift ;;
+    --7z)          DO_7Z=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -157,7 +160,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -222,6 +225,22 @@ phase_uv() {
     step "uv $_have present, pinned is $UV_VERSION — reinstalling"
   fi
   install_uv
+}
+
+phase_7z() {
+  step "7z (detect-and-reuse)"
+  if command -v 7z >/dev/null 2>&1; then
+    local _have
+    # 7z prints a blank first line; the version banner is on line 2.
+    # The || true keeps pipefail from aborting when the banner is absent.
+    _have="$(7z 2>&1 | head -2 | grep -oE '[0-9]+\.[0-9]+' | head -1 || true)"
+    if [[ "$_have" == "$SEVENZ_VERSION" ]]; then
+      ok "7z already installed: 7z $_have"
+      return 0
+    fi
+    step "7z ${_have:-unknown} present, pinned is $SEVENZ_VERSION — reinstalling"
+  fi
+  install_7z
 }
 
 phase_fmjs() {
@@ -436,6 +455,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_TS -eq 1 ]] && phase_ts
 [[ $DO_NODE -eq 1 ]] && phase_node
 [[ $DO_UV -eq 1 ]] && phase_uv
+[[ $DO_7Z -eq 1 ]] && phase_7z
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -39,6 +39,7 @@
 #   --sshx               install sshx collaborative terminal (versionless upstream tarball; presence check)
 #   --aria2c             install aria2c static binary (pinned $ARIA2_VERSION; detect-and-reuse)
 #   --claude             install Claude Code (pinned $CLAUDE_VERSION; detect-and-reuse)
+#   --ori                install ORI (pinned $ORI_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -139,6 +140,7 @@ source "$_TOOLS_DIR/cloudflared.sh"  # install_cloudflared
 source "$_TOOLS_DIR/sshx.sh"        # install_sshx
 source "$_TOOLS_DIR/aria2c.sh"      # install_aria2
 source "$_TOOLS_DIR/claude.sh"      # install_claude
+source "$_TOOLS_DIR/ori.sh"         # install_ori
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -148,7 +150,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -166,6 +168,7 @@ while [[ $# -gt 0 ]]; do
     --sshx)        DO_SSHX=1; SELECTED=1; shift ;;
     --aria2c)      DO_ARIA2C=1; SELECTED=1; shift ;;
     --claude)      DO_CLAUDE=1; SELECTED=1; shift ;;
+    --ori)         DO_ORI=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -178,7 +181,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -355,6 +358,25 @@ phase_claude() {
     step "claude ${_have:-unknown} present, pinned is $CLAUDE_VERSION — reinstalling"
   fi
   install_claude
+}
+
+phase_ori() {
+  step "ORI (detect-and-reuse)"
+  if command -v ori >/dev/null 2>&1; then
+    local _have _want
+    # --version prints JSON (the version is on the "version" line,
+    # not line 1), so grep the whole output, not just the first line.
+    _have="$(ori --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    # ORI_VERSION is the release tag (cli-<version>-<commit>); the
+    # binary reports only the version part.
+    _want="${ORI_VERSION#cli-}"; _want="${_want%-*}"
+    if [[ "$_have" == "$_want" ]]; then
+      ok "ori already installed: ori $_have"
+      return 0
+    fi
+    step "ori ${_have:-unknown} present, pinned is $_want — reinstalling"
+  fi
+  install_ori
 }
 
 phase_fmjs() {
@@ -576,6 +598,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_SSHX -eq 1 ]] && phase_sshx
 [[ $DO_ARIA2C -eq 1 ]] && phase_aria2c
 [[ $DO_CLAUDE -eq 1 ]] && phase_claude
+[[ $DO_ORI -eq 1 ]] && phase_ori
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

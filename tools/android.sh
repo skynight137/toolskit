@@ -3,6 +3,85 @@
 # Java itself lives in java.sh (sourced before this file): what used
 # to be one lane is two now — install_java below is java.sh's, called
 # as this lane's prerequisite.
+# ── Egress proxy for sdkmanager (muse-hop only) ─────────────────────────────
+# sdkmanager is a Java program, and Java does not read the proxy env vars
+# (https_proxy) that curl/wget use — so on muse-hop, where direct egress
+# is blocked and all traffic goes through http://hatch-egress-proxy:3128,
+# sdkmanager dies "IO exception while downloading manifest". Two more
+# Java-specific quirks stack on top:
+#   1. Java prefers IPv6 and the proxy's IPv6 path resets the connection
+#      ("Connection reset" even for plain HTTP) — force IPv4.
+#   2. The proxy MITMs TLS with the "Hatch Sandbox Egress CA"; Java's
+#      cacerts does not trust it (curl does, via the system CA bundle),
+#      so HTTPS fails with PKIX path building failed — point Java at a
+#      truststore built from the platform CA bundle.
+# On ibox there is no proxy (direct egress works), so this is a no-op
+# there: the helper returns empty when no https_proxy is set.
+# The truststore holds only public CA certs (no secrets); its password
+# is the Java default "changeit", as is standard for a truststore.
+android_jvm_proxy_opts() {
+  local proxy="${https_proxy:-${HTTPS_PROXY:-}}"
+  [[ -n "$proxy" ]] || return 0
+  # Strip scheme and userinfo, split host:port.
+  local hostport="${proxy#*://}"
+  hostport="${hostport#*@}"
+  hostport="${hostport%%/*}"
+  local host="${hostport%%:*}"
+  local port="${hostport##*:}"
+  [[ -n "$host" && -n "$port" && "$port" != "$hostport" ]] \
+    || { warn "cannot parse proxy URL for sdkmanager (using no proxy opts)"; return 0; }
+
+  local bundle="${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+  local ts="$XDG_DATA_HOME/java/egress-truststore.p12"
+  local ts_sha="$ts.sha256"
+  local bundle_sha=""
+  bundle_sha="$(sha256sum "$bundle" 2>/dev/null | cut -d' ' -f1 || true)"
+  if [[ ! -f "$ts" ]] || [[ ! -f "$ts_sha" ]] \
+     || [[ "$(cat "$ts_sha" 2>/dev/null)" != "$bundle_sha" ]]; then
+    echo "  Building Java truststore from the platform CA bundle (egress proxy CA)..." >&2
+    mkdir -p "$(dirname "$ts")"
+    rm -f "$ts"
+    # The bundle is the system CAs + the platform egress CA appended.
+    # Import only the platform-added CA(s) (self-signed, subject naming
+    # the egress CA) — importing all 121 certs one-by-one takes minutes.
+    # Fall back to all certs when no platform CA matches by name.
+    local tmpdir
+    tmpdir="$(mktemp -d)"
+    ( cd "$tmpdir" && awk '/BEGIN CERTIFICATE/{n++} {print > ("cert" n ".pem")}' "$bundle" )
+    local found=0 f subj
+    for f in "$tmpdir"/cert*.pem; do
+      subj="$(openssl x509 -noout -subject -in "$f" 2>/dev/null || true)"
+      case "$subj" in
+        *Egress*|*Hatch*)
+          "$JAVA_HOME/bin/keytool" -importcert -noprompt -trustcacerts \
+            -alias "egress-ca-$found" -file "$f" -keystore "$ts" \
+            -storetype PKCS12 -storepass changeit >/dev/null 2>&1 && found=$((found + 1))
+          ;;
+      esac
+    done
+    if (( found == 0 )); then
+      warn "no platform egress CA matched by name — importing all bundle certs (slow)"
+      local i=0
+      for f in "$tmpdir"/cert*.pem; do
+        i=$((i + 1))
+        "$JAVA_HOME/bin/keytool" -importcert -noprompt -trustcacerts \
+          -alias "cert-$i" -file "$f" -keystore "$ts" \
+          -storetype PKCS12 -storepass changeit >/dev/null 2>&1 || true
+      done
+    fi
+    rm -rf "$tmpdir"
+    [[ -f "$ts" ]] || die "failed to build Java truststore $ts"
+    printf '%s' "$bundle_sha" > "$ts_sha"
+    ok "Java truststore built: $ts" >&2
+  fi
+
+  # NOTE: this function is used inside $(...) to build JAVA_TOOL_OPTIONS,
+  # so ONLY the final printf below may write to stdout — every diagnostic
+  # above goes to stderr (warn/die already do; echo/ok are redirected).
+
+  printf '%s' "-Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=$host -Dhttp.proxyPort=$port -Dhttps.proxyHost=$host -Dhttps.proxyPort=$port -Djavax.net.ssl.trustStore=$ts -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
+}
+
 # ── Android toolchain ─────────────────────────────────────────────────────────
 accept_licenses() {
   mkdir -p "$SDK/licenses"
@@ -21,7 +100,7 @@ accept_licenses() {
   set +e
   yes | ANDROID_HOME="$SDK" \
         JAVA_HOME="$JAVA_HOME" \
-        JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE" \
+        JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE $(android_jvm_proxy_opts)" \
         "$SDK/cmdline-tools/bin/sdkmanager" \
           --sdk_root="$SDK" --licenses >"$log_file" 2>&1
   pipeline_status=("${PIPESTATUS[@]}")
@@ -63,7 +142,7 @@ install_sdk_pkg() {
   log_file="$(mktemp)"
   if ! ANDROID_HOME="$SDK" \
        JAVA_HOME="$JAVA_HOME" \
-       JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE" \
+       JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE $(android_jvm_proxy_opts)" \
        "$SDK/cmdline-tools/bin/sdkmanager" \
          --sdk_root="$SDK" "$pkg" >"$log_file" 2>&1; then
     cat "$log_file" >&2

@@ -114,7 +114,10 @@ podman_install_keeper() {
   install -m 755 "$src" "$dst"
   ok "keeper installed: $dst"
 
-  cat > /etc/systemd/system/podman-keeper.service <<EOF
+  # /etc is root-owned: on muse the installer runs as root (SUDO empty),
+  # on ibox exec runs as non-root `user` with passwordless sudo, so every
+  # /etc write and systemctl call goes through ${SUDO:-}.
+  ${SUDO:-} tee /etc/systemd/system/podman-keeper.service > /dev/null <<EOF
 [Unit]
 Description=Keep the static Podman install alive
 After=network-online.target
@@ -127,7 +130,7 @@ ExecStart=$dst
 TimeoutStartSec=1800
 EOF
 
-  cat > /etc/systemd/system/podman-keeper.timer <<'EOF'
+  ${SUDO:-} tee /etc/systemd/system/podman-keeper.timer > /dev/null <<'EOF'
 [Unit]
 Description=Run podman-keeper every 5 minutes
 
@@ -140,13 +143,13 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-  systemctl daemon-reload
-  systemctl enable --now podman-keeper.timer
-  ok "keeper timer: $(systemctl is-active podman-keeper.timer) / $(systemctl is-enabled podman-keeper.timer)"
+  ${SUDO:-} systemctl daemon-reload
+  ${SUDO:-} systemctl enable --now podman-keeper.timer
+  ok "keeper timer: $(${SUDO:-} systemctl is-active podman-keeper.timer) / $(${SUDO:-} systemctl is-enabled podman-keeper.timer)"
 
   # Run once immediately so the static install is verified right now,
   # not in 5 min.
-  systemctl start podman-keeper.service
+  ${SUDO:-} systemctl start podman-keeper.service
   ok "keeper ran once (see $HOME/workspace/logs/podman-keeper.log)"
 }
 

@@ -187,18 +187,6 @@ doctor() {
       wfail=1
     fi
   fi
-  if [[ -x "$XDG_BIN_HOME/zsh" ]]; then
-    # ZDOTDIR is the whole zsh wiring: no $HOME/.zshrc exists, so without it a
-    # bare `zsh` starts with no theme, plugins or tool paths. It must live in
-    # the managed block, not in a hand-added snippet above it, or a rewritten
-    # rc drops it (nothing else writes it).
-    if [[ -f "$BASHRC" ]] && grep -qE '^export[[:space:]]+ZDOTDIR=' "$BASHRC"; then
-      ok "ZDOTDIR in the managed block of $BASHRC"
-    else
-      warn "ZDOTDIR missing from $BASHRC — bare zsh loses its dotfiles; run: bash install.sh --fix"
-      wfail=1
-    fi
-  fi
   # Camofox closure bus: env.sh + the launcher shim. A NON-interactive shell
   # (every .replit workflow task, the Run button, MCP/cron children) never
   # sources env.sh, so a bare `camofox-browser` there launches Firefox with no

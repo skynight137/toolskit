@@ -39,7 +39,7 @@ main() {
     unset _MENU_ITEMS _MENU_CURSOR _MENU_TOGGLE 2>/dev/null || true
     if ! $CLEAN \
       && ! $INSTALL_ANDROID && ! $INSTALL_JAVA && ! $INSTALL_NODE && ! $INSTALL_UV \
-      && ! $INSTALL_ZSH && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
+      && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
       && ! $INSTALL_HERMES && ! $INSTALL_RCLONE \
       && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
       && ! $INSTALL_CAMOFOX && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LLM_WIKI \
@@ -115,7 +115,6 @@ main() {
   $INSTALL_JAVA     && run_install_step java                 install_java_tools
   $INSTALL_ANDROID  && run_install_step android-tools      install_android_tools
   $INSTALL_UV       && run_install_step uv                 install_uv
-  $INSTALL_ZSH       && run_install_step zsh                 install_zsh
   $INSTALL_NODE     && run_install_step node               install_node
   $INSTALL_OPENCODE && run_install_step opencode           install_opencode
   $INSTALL_OLLAMA   && run_install_step ollama             install_ollama

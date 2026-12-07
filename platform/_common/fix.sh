@@ -63,15 +63,6 @@ fix_derive_wiring() {
     record_tool_env_vars HERMES_HOME HERMES_MANAGED_DIR
     record_tool_path_dirs "$XDG_BIN_HOME" "$HERMES_LAUNCHER_DIR"
   fi
-  # Mirror install_zsh's registration exactly. The zsh profile symlink is the
-  # marker; ZDOTDIR is the load-bearing var (there is no $HOME/.zshrc, so a
-  # bare `zsh` with no ZDOTDIR starts with no dotfiles, theme or plugins).
-  # Without this branch a --fix could never restore ZDOTDIR: install_zsh only
-  # registers it on the run that installs zsh.
-  if [[ -x "$XDG_BIN_HOME/zsh" ]]; then
-    record_tool_env_vars ZDOTDIR
-    record_tool_path_dirs "$XDG_BIN_HOME"
-  fi
   # Camofox: the npm binary is the marker (installed globally, on PATH).
   if [[ -x "$XDG_BIN_HOME/camofox-browser" || -x "$NODE_DIR/bin/camofox-browser" ]]; then
     record_tool_env_vars CAMOUFOX_INSTALL_DIR; record_tool_path_dirs "$XDG_BIN_HOME"

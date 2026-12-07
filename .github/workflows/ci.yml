@@ -26,8 +26,7 @@
 #                   no install legs — the lanes target unix layout and
 #                   binaries; its coverage is the payload checks.
 #                   Excluded: --connect (needs a live tailnet auth key; its
-#                   install half is the tailscale leg), --zsh (Nix
-#                   profile lane, not a direct-binary install), and the
+#                   install half is the tailscale leg), and the
 #                   tailscale lane on macOS (upstream publishes no
 #                   user-local darwin build — the .pkg is system-wide).
 #                   Each leg restores its isolated root from an exact-key
@@ -129,8 +128,6 @@ jobs:
       # the closest owner of the hermes lane), expose is
       # cloudflared/tailscale/sshx, download is
       # rclone/qbt/aria2/ffmpeg, the rest are one file per lane.
-      # tools/zsh.sh is deliberately unmapped: the zsh lane has
-      # no CI leg (see header), its syntax is covered by payload-checks.
       - name: Compute lane matrix for this run
         id: scope
         run: |

@@ -236,7 +236,6 @@ _menu_apply() {
       android)  INSTALL_ANDROID=true ;;
       java)     INSTALL_JAVA=true ;;
       uv)       INSTALL_UV=true ;;
-      zsh) INSTALL_ZSH=true ;;
       node)     INSTALL_NODE=true ;;
       opencode) INSTALL_OPENCODE=true ;;
       ollama)   INSTALL_OLLAMA=true ;;

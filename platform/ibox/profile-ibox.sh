@@ -57,9 +57,6 @@
 #              crun wrapper logs to $HOME/workspace/logs); no container
 #              workload planned on ibox, and /etc persistence across a
 #              real ibox stop/start is still unproven.
-#   zsh        Nix-only installer (nix profile install nixpkgs#zsh);
-#              no Nix on ibox, and the .zshrc hardcodes repl paths.
-#              An apt-based zsh lane would be a new installer, not a port.
 #   camofox    repl/Nix-native (Nix store lib closure, replit.nix cold
 #              store, nix-env); porting it is a redesign, not wiring.
 #   llm-wiki   service deprecated upstream (removed 2026-12-01); its

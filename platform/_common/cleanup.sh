@@ -117,7 +117,6 @@ clean_paths_for() {
     java)          echo "$JAVA_HOME (binaries: java/javac/…)" ;;
     uv)            echo "uv/uvx binaries, $XDG_DATA_HOME/uv, uv cache" ;;
     node)          echo "$NODE_DIR + node/npm/npx symlinks" ;;
-    zsh)           echo "$ZSH_PROFILE (nix profile), $ZSH_DIR, $ZSH_DOTDIR, zsh/fzf symlinks" ;;
     opencode)      echo "$XDG_BIN_HOME/opencode, $OPENCODE_CONFIG_DIR" ;;
     ollama)        echo "$OLLAMA_INSTALL_DIR binaries (MODELS PRESERVED)" ;;
     claude)        echo "$XDG_BIN_HOME/claude" ;;
@@ -207,15 +206,6 @@ clean_node() {
   ok "Node.js removed"
 }
 
-clean_zsh() {
-  if ! _present "$ZSH_PROFILE" "$ZSH_DIR" "$ZSH_DOTDIR" "$XDG_BIN_HOME/zsh"; then
-    nothing_removed "zsh"; return 0
-  fi
-  step "Removing zsh"
-  rm -rf "$ZSH_PROFILE" "$ZSH_DIR" "$ZSH_DOTDIR"
-  rm_bin zsh fzf
-  ok "zsh removed"
-}
 
 clean_opencode() {
   if ! _present "$XDG_BIN_HOME/opencode" "$OPENCODE_CONFIG_DIR" \
@@ -632,7 +622,7 @@ clean() {
   local _pf=""
   case "$CLEAN_TARGET" in
     ""|all) _pf="" ;;
-    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       _pf="$CLEAN_TARGET"; [[ "$_pf" == android-tools ]] && _pf=android; [[ "$_pf" == oc ]] && _pf=opencode ;;
   esac
   if [[ -n "$_pf" ]]; then
@@ -649,7 +639,7 @@ clean() {
   summary="$CLEAN_TARGET"
   hint="bash install.sh --all"
   case "$CLEAN_TARGET" in
-    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       hint="bash install.sh --$CLEAN_TARGET"
       ;;
   esac
@@ -701,7 +691,7 @@ clean() {
       clean_llm_wiki
       ok "Full toolchain cleanup complete"
       ;;
-    android-tools|java|uv|node|zsh|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|llm-wiki|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       # Drop this tool's wiring from the managed blocks FIRST, then remove
       # the binaries + payload. Labels here differ from
       # wire_tool ownership labels: android-tools -> android, oc -> opencode.

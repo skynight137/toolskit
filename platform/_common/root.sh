@@ -125,7 +125,6 @@ manifest_record_for() {
     android-tools|android) manifest_record android "$JAVA_HOME" "$SDK" ;;
     uv)      manifest_record uv "$XDG_BIN_HOME/uv" "$XDG_BIN_HOME/uvx" "$XDG_DATA_HOME/uv" ;;
     node)    manifest_record node "$NODE_DIR" ;;
-    zsh)     manifest_record zsh "$ZSH_PROFILE" "$ZSH_DIR" "$ZSH_DOTDIR" ;;
     opencode) manifest_record opencode "$XDG_BIN_HOME/opencode" "$OPENCODE_CONFIG_DIR" ;;
     ollama)  manifest_record ollama "$OLLAMA_INSTALL_DIR" "$XDG_BIN_HOME/ollama" ;;
     claude)  manifest_record claude "$XDG_BIN_HOME/claude" ;;

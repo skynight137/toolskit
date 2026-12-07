@@ -82,15 +82,6 @@ HERMES_LAUNCHER_DIR="${HERMES_LAUNCHER_DIR:-$HERMES_HOME/hermes-agent/.hermes/bi
 # shells all resolve the same scope.
 HERMES_MANAGED_DIR="${HERMES_MANAGED_DIR:-$HERMES_HOME/managed}"
 
-# zsh interactive shell (oh-my-zsh + powerlevel10k). Binaries come from a
-# durable nix profile, the framework and dotfiles from $XDG_DATA_HOME and
-# $XDG_CONFIG_HOME/zsh. ZDOTDIR is what lets a bare `zsh` find them: there
-# is no $HOME/.zshrc, and $HOME is wiped on recreate.
-NIX_PROFILE_DIR="${NIX_PROFILE_DIR:-${REPL_HOME:-$HOME}/.local/nix-profiles}"
-ZSH_PROFILE="${ZSH_PROFILE:-$NIX_PROFILE_DIR/zsh}"
-ZSH_DIR="${ZSH_DIR:-$XDG_DATA_HOME/oh-my-zsh}"
-ZSH_DOTDIR="${ZSH_DOTDIR:-$XDG_CONFIG_HOME/zsh}"
-export ZDOTDIR="$ZSH_DOTDIR"
 
 OLLAMA_INSTALL_DIR="${OLLAMA_INSTALL_DIR:-$XDG_DATA_HOME/ollama}"
 OLLAMA_MODELS="${OLLAMA_MODELS:-$OLLAMA_INSTALL_DIR/models}"
@@ -239,7 +230,6 @@ seed_tool_wiring(){
   # install functions) so --clean can resolve line owners without
   # running an installer. wire_tool is an idempotent map assignment.
   wire_tool uv UV_PYTHON_DOWNLOADS UV_PYTHON_PREFERENCE PYTHONPATH -- "$XDG_BIN_HOME"
-  wire_tool zsh ZDOTDIR -- "$XDG_BIN_HOME"
   wire_tool android JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS -- "$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
   wire_tool node NODE_DIR npm_config_prefix "${_TLS_ENV_VARS[@]}" -- "$NODE_DIR/bin" "$WORKSPACE/node_modules/.bin" "$XDG_BIN_HOME"
   wire_tool opencode OPENCODE_CONFIG_DIR -- "$XDG_BIN_HOME"
@@ -293,7 +283,6 @@ INSTALL_MOLI="${INSTALL_MOLI:-false}"
 INSTALL_TOR="${INSTALL_TOR:-false}"
 INSTALL_HERMES_CHROMIUM="${INSTALL_HERMES_CHROMIUM:-false}"
 INSTALL_LLM_WIKI="${INSTALL_LLM_WIKI:-false}"
-INSTALL_ZSH="${INSTALL_ZSH:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
 DOCTOR="${DOCTOR:-false}"
 FIX="${FIX:-false}"

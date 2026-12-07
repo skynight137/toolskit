@@ -21,7 +21,6 @@ Options:
   -at, --android-tools  Install Android toolchain (Java $JAVA_MAJOR + SDK)
   -j,  --java           Install Java toolchain only (Temurin JDK $JAVA_MAJOR, no Android SDK)
   --uv                  Install uv (Python package manager)
-  --zsh                 zsh + oh-my-zsh + powerlevel10k (Nix; Termux-Setup style)
   --node                Install Node.js $NODE_MAJOR (managed tarball)
   -oc, --opencode		    Install OpenCode (direct GitHub release binary into XDG_BIN_HOME)
   -ol, --ollama         Install Ollama (LLM runtime) into XDG_DATA_HOME/ollama
@@ -163,7 +162,6 @@ parse_args() {
       # stale '-j -w' workflow args silently installed a JDK instead.
       -j|--java)                 INSTALL_JAVA=true ;;
       -u|--uv)                   INSTALL_UV=true ;;
-      -z|--zsh)                  INSTALL_ZSH=true ;;
       -n|--node)                 INSTALL_NODE=true ;;
       -oc|--opencode)            INSTALL_OPENCODE=true ;;
       -ol|--ollama)              INSTALL_OLLAMA=true ;;
@@ -234,7 +232,7 @@ parse_args() {
   # Every install flag belongs in this guard: one that is missing makes a run
   # with ONLY that flag fall through to INSTALL_ALL (= installs everything).
   if ! $CLEAN && ! $INSTALL_ANDROID && ! $INSTALL_JAVA && ! $INSTALL_NODE && ! $INSTALL_UV \
-     && ! $INSTALL_ZSH && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
+     && ! $INSTALL_OPENCODE && ! $INSTALL_OLLAMA && ! $INSTALL_CLAUDE \
      && ! $INSTALL_HERMES && ! $INSTALL_RCLONE \
      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
      && ! $INSTALL_CAMOFOX && ! $INSTALL_CLOUDFLARED \
@@ -249,7 +247,6 @@ parse_args() {
     INSTALL_ANDROID=true
     INSTALL_NODE=true
     INSTALL_UV=true
-    INSTALL_ZSH=true
     INSTALL_OPENCODE=true
     INSTALL_OLLAMA=true
     INSTALL_CLAUDE=true

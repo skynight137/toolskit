@@ -678,20 +678,27 @@ install_camofox() {
   camofox_raise_newpage_timeout
   camofox_pin_playwright
 
-  # 2b) cold store (fresh workspace): declare the deps in replit.nix for the
-  #     next rebuild AND warm this container with nix-env, so the closure
-  #     below can be generated in the same run. No manual package editing.
-  camofox_ensure_store_libs
+  # 2b) cold store (fresh workspace, REPL ONLY): declare the deps in
+  #     replit.nix for the next rebuild AND warm this container with
+  #     nix-env, so the closure below can be generated in the same run.
+  #     No manual package editing. On a Debian VM (muse/ibox) there is
+  #     no Nix store — the system libs come from apt, not a closure.
+  if [[ -n "${REPL_HOME:-}" ]]; then
+    camofox_ensure_store_libs
+  fi
 
   # 2c) (The platform-node guard used to warn here, after the fact; the
   #     requirement now runs FIRST — see camofox_ensure_node at the top.)
 
   # 3) lib closure (globally-safe: generate-closure.sh prunes openssl/curl/…).
+  #     REPL ONLY — it reads the Nix store, which does not exist on a
+  #     Debian VM (muse/ibox); there the system libs come from apt.
   #     Regenerate when the file is missing, when a listed dir has vanished,
   #     OR when it was built under a DIFFERENT node than the one this run
   #     ensured (stamp mismatch). Closures built before the node requirement
   #     carry no stamp at all, so a poisoned platform-node closure left on a
   #     box regenerates here automatically instead of needing a manual rm.
+  if [[ -n "${REPL_HOME:-}" ]]; then
   local _closure_stale=0
   [[ -s "$CAMOFOX_CLOSURE_FILE" ]] || _closure_stale=1
   if [[ -s "$CAMOFOX_CLOSURE_FILE" ]]; then
@@ -705,6 +712,7 @@ install_camofox() {
     else
       warn "closure generation failed — camofox will not start until the nix store has gtk3/alsa-lib/xorg.libXdamage"
     fi
+  fi
   fi
 
   # 4) engine (package-pinned Camoufox; skipped when already present+valid)

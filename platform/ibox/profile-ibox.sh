@@ -45,6 +45,9 @@
 #   --ollama             install Ollama LLM runtime (pinned $OLLAMA_VERSION; detect-and-reuse)
 #   --moli               install Moli headless browser (pinned $MOLI_VERSION; detect-and-reuse)
 #   --tor                install Tor expert bundle + drivers (pinned $TOR_BROWSER_VERSION / tor $TOR_VERSION; detect-and-reuse)
+#   --camofox            install Camofox anti-detection Firefox server (npm-global @askjo/camofox-browser, pinned $CAMOFOX_VERSION; detect-and-reuse; the Nix closure is repl-only and skipped here — system libs come from apt)
+#   --hermes             install Hermes Agent (upstream installer; detect-and-reuse)
+#   --podman             install static Podman (pinned $PODMAN_VERSION + keeper; detect-and-reuse)
 #   --android            warn only, no install: InstaBox provides Android-
 #                        platform machines directly — use one of those
 #                        instead of manual SDK preparation on this box.
@@ -55,13 +58,6 @@
 #              (--android prints it and installs nothing). InstaBox
 #              provides Android-platform machines directly — use one of
 #              those instead. The JDK alone is --java.
-#   podman     muse-hop design (keeper exists to survive muse-hop
-#              redeploys where /etc is wiped; watcher hook is muse-only;
-#              crun wrapper logs to $HOME/workspace/logs); no container
-#              workload planned on ibox, and /etc persistence across a
-#              real ibox stop/start is still unproven.
-#   camofox    repl/Nix-native (Nix store lib closure, replit.nix cold
-#              store, nix-env); porting it is a redesign, not wiring.
 #   bin/root   shared modules (platform/_common/), not tools — already
 #              sourced where needed; nothing to wire.
 #   --fmjs               install the file-manager unit
@@ -122,6 +118,9 @@ case "${JAVA_HOME:-}" in
   "$HOME"/*) ;;
   *) JAVA_HOME="$XDG_DATA_HOME/java" ;;
 esac
+# HERMES_HOME (venv, config, state) — the toolskit home, not the repl
+# workspace path. install_hermes wipes + reinstalls this dir.
+HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}"
 # OLLAMA_INSTALL_DIR / OLLAMA_MODELS live in platform/repl/common.sh
 # and platform/muse/common.sh; define them here. Same guard as
 # JAVA_HOME: install_ollama replaces the install dir wholesale
@@ -200,6 +199,9 @@ source "$_TOOLS_DIR/java.sh"        # install_java_tools, java_major_of, ensure_
 source "$_TOOLS_DIR/ollama.sh"      # install_ollama
 source "$_TOOLS_DIR/moli.sh"        # install_moli
 source "$_TOOLS_DIR/tor.sh"         # install_tor (TOR_HOME/TOR_VERSION defined here)
+source "$_TOOLS_DIR/camofox.sh"     # install_camofox (npm-global; Nix steps skipped off repl)
+source "$_TOOLS_DIR/hermes.sh"      # install_hermes
+source "$_TOOLS_DIR/podman.sh"      # install_podman (static bundle + keeper)
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -209,7 +211,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_OLLAMA=0 DO_MOLI=0 DO_TOR=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_OLLAMA=0 DO_MOLI=0 DO_TOR=0 DO_CAMOFOX=0 DO_HERMES=0 DO_PODMAN=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -233,6 +235,9 @@ while [[ $# -gt 0 ]]; do
     --ollama)      DO_OLLAMA=1; SELECTED=1; shift ;;
     --moli)        DO_MOLI=1; SELECTED=1; shift ;;
     --tor)         DO_TOR=1; SELECTED=1; shift ;;
+    --camofox)     DO_CAMOFOX=1; SELECTED=1; shift ;;
+    --hermes)      DO_HERMES=1; SELECTED=1; shift ;;
+    --podman)      DO_PODMAN=1; SELECTED=1; shift ;;
     --android)     warn "Android on ibox: InstaBox provides Android-platform machines directly — use one of those instead of manual SDK preparation here (nothing installed)"; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
@@ -246,7 +251,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --opencode, --qbittorrent, --java, --ollama, --moli, --tor, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --opencode, --qbittorrent, --java, --ollama, --moli, --tor, --camofox, --hermes, --podman, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -530,6 +535,47 @@ phase_tor() {
   install_tor
 }
 
+phase_camofox() {
+  step "Camofox (detect-and-reuse)"
+  # The installer is pinned ($CAMOFOX_VERSION) and idempotent; the
+  # phase's cheap check is the npm-global package version. The Nix
+  # closure is repl-only and skipped here (tools/camofox.sh) — the
+  # system libs come from apt.
+  local _installed
+  _installed=$(npm list -g @askjo/camofox-browser --depth=0 2>/dev/null | grep -oE '@askjo/camofox-browser@[0-9.]+' | head -1 || true)
+  if [[ "$_installed" == "@askjo/camofox-browser@$CAMOFOX_VERSION" ]]; then
+    ok "camofox already installed: $CAMOFOX_VERSION (npm-global)"
+    return 0
+  fi
+  install_camofox
+}
+
+phase_hermes() {
+  step "Hermes (detect-and-reuse)"
+  # No version pin (upstream installer, rolling) — presence of the
+  # launcher is the reuse test. The installer itself wipes + reinstalls
+  # on a fresh run, so this cheap check is the idempotency guard.
+  if command -v hermes >/dev/null 2>&1; then
+    ok "hermes already installed: $(command -v hermes)"
+    return 0
+  fi
+  install_hermes
+}
+
+phase_podman() {
+  step "Podman (detect-and-reuse)"
+  # Mirror the installer's own reuse test (static bundle binary at
+  # the pinned version). Static was chosen because it is the easiest
+  # setup (user decision); the keeper survives redeploys.
+  local _podman_bin="$HOME/podman-static/podman-linux-amd64/usr/local/bin/podman"
+  if [[ -x "$_podman_bin" ]] \
+     && "$_podman_bin" --version 2>/dev/null | grep -q "$PODMAN_VERSION"; then
+    ok "podman already installed: static $PODMAN_VERSION ($_podman_bin)"
+    return 0
+  fi
+  install_podman
+}
+
 phase_fmjs() {
   step "file-manager.js unit (:$FMJS_PORT, root $FMJS_ROOT)"
   local src="$REPO_ROOT/tools/file-manager.js"
@@ -755,6 +801,9 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_OLLAMA -eq 1 ]] && phase_ollama
 [[ $DO_MOLI -eq 1 ]] && phase_moli
 [[ $DO_TOR -eq 1 ]] && phase_tor
+[[ $DO_CAMOFOX -eq 1 ]] && phase_camofox
+[[ $DO_HERMES -eq 1 ]] && phase_hermes
+[[ $DO_PODMAN -eq 1 ]] && phase_podman
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

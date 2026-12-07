@@ -18,7 +18,7 @@
 # under repl, a silent no-op under muse (whose env.sh already puts
 # TOR_BIN_DIR on PATH; there is no managed block there to wire into).
 #
-# Layout (mirrors the camofox/lightpanda state root): everything lives under
+# Layout (mirrors the camofox state root): everything lives under
 # $TOR_HOME (persistent) —
 #   bundle/           the extracted expert bundle, pristine (tor/, data/geoip,
 #                     debug/, docs/) — never edited, re-extracted on upgrade

@@ -132,10 +132,9 @@ manifest_record_for() {
     camofox) manifest_record camofox "$(camofox_pkg_dir 2>/dev/null || true)" "$CAMOUFOX_INSTALL_DIR" \
                "$XDG_BIN_HOME/camofox-browser" "$XDG_BIN_HOME/launch-camofox-browser" \
                "$CAMOUFOX_CLOSURE_FILE" "$CAMOUFOX_ENV_SNIPPET" ;;
-    lightpanda) manifest_record lightpanda "$LIGHTPANDA_BIN" "$LIGHTPANDA_VENV" \
-               "$XDG_BIN_HOME/lightpanda" ;;
     moli) manifest_record moli "$MOLI_BIN" \
                "$XDG_BIN_HOME/moli" "$XDG_BIN_HOME/launch-moli" ;;
+    tour-venv) manifest_record tour-venv "$TOUR_HOME" "$TOUR_VENV" ;;
     hermes-chromium) manifest_record hermes-chromium "$HERMES_CHROME_STATE" "$XDG_BIN_HOME/launch-hermes-chrome" ;;
     rclone)  manifest_record rclone "$XDG_BIN_HOME/rclone" ;;
     qbt)     manifest_record qbt "$XDG_BIN_HOME/qbittorrent-nox" ;;

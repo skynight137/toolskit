@@ -195,6 +195,7 @@ source "$_TOOLS_DIR/cloudflared.sh"
 source "$_TOOLS_DIR/tailscale.sh"
 source "$_TOOLS_DIR/sshx.sh"
 source "$_TOOLS_DIR/podman.sh"
+source "$_TOOLS_DIR/tour-venv.sh"  # install_tour_venv (tour-owned Playwright venv)
 SETUP_LIB_DIR="$_TOOLS_DIR"
 # Tor browser lane (dual-profile module — core.sh helpers only, so it loads
 # here too). Sourced unconditionally; --tor calls install_tor.

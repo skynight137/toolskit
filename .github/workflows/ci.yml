@@ -111,8 +111,6 @@ jobs:
               - 'tools/moli.sh'
             tor:
               - 'tools/tor.sh'
-            lightpanda:
-              - 'tools/lightpanda.sh'
             android:
               - 'tools/android.sh'
               - 'tools/java.sh'
@@ -144,7 +142,6 @@ jobs:
             lane cloudflared --cloudflared "cloudflared:" ubuntu-latest
             lane tailscale --tailscale "tailscale:" ubuntu-latest
             lane sshx --sshx "sshx:" ubuntu-latest
-            lane lightpanda --lightpanda "Lightpanda:" ubuntu-latest
             lane camofox --camofox "Camofox:" ubuntu-latest
             lane moli --moli "Moli:" ubuntu-latest
             lane tor --tor "Tor:" ubuntu-latest
@@ -189,9 +186,6 @@ jobs:
             fi
             if [ "${{ steps.filter.outputs.tor }}" = "true" ]; then
               lane tor --tor "Tor:" ubuntu-latest
-            fi
-            if [ "${{ steps.filter.outputs.lightpanda }}" = "true" ]; then
-              lane lightpanda --lightpanda "Lightpanda:" ubuntu-latest
             fi
             if [ "${{ steps.filter.outputs.android }}" = "true" ]; then
               lane android --android-tools "Android SDK (adb):" ubuntu-latest

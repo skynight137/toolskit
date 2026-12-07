@@ -245,7 +245,6 @@ seed_tool_wiring(){
   wire_tool sshx -- "$XDG_BIN_HOME"
   wire_tool camofox CAMOUFOX_INSTALL_DIR CAMOFOX_STATE_DIR CAMOFOX_PROFILE_DIR \
     CAMOFOX_COOKIES_DIR CAMOFOX_UPLOADS_DIR CAMOFOX_TRACES_DIR -- "$XDG_BIN_HOME"
-  wire_tool lightpanda LIGHTPANDA_HOME LIGHTPANDA_BIN -- "$XDG_BIN_HOME"
   wire_tool tor TOR_HOME TOR_BIN_DIR -- "$XDG_BIN_HOME"
   wire_tool hermes-chromium HERMES_CHROME_STATE -- "$XDG_BIN_HOME"
   # Kept in sync with install_hermes_chromium: a --fix run with no staged chrome
@@ -278,8 +277,8 @@ INSTALL_CONNECT="${INSTALL_CONNECT:-false}"
 TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (repl warns, see connect-tailnet.sh)
 WF=false # --workflow: workflow mode (stream logs to the terminal, keep the job alive)
 INSTALL_CAMOFOX="${INSTALL_CAMOFOX:-false}"
-INSTALL_LIGHTPANDA="${INSTALL_LIGHTPANDA:-false}"
 INSTALL_MOLI="${INSTALL_MOLI:-false}"
+INSTALL_TOUR_VENV="${INSTALL_TOUR_VENV:-false}"
 INSTALL_TOR="${INSTALL_TOR:-false}"
 INSTALL_HERMES_CHROMIUM="${INSTALL_HERMES_CHROMIUM:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"

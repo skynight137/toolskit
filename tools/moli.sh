@@ -5,7 +5,7 @@
 # Design: one static binary, pinned by version + size + SHA256, plus
 # a CDP server mode (`moli serve`) that Playwright's client library
 # drives from the tour venv (scripts/tour.py --browser moli — the
-# venv is the lightpanda lane's; Moli IS the browser, no browser
+# venv is the tour's own; Moli IS the browser, no browser
 # download ever happens). The property that earns it a tour seat:
 # SESSION PERSISTENCE — cookies and web storage live in
 # partition-specific SQLite databases inside the server, so a
@@ -13,11 +13,11 @@
 # restarts instead of being thrown away per run. See
 # references/moli.md.
 #
-# Layout (mirrors the lightpanda state root): everything lives under
+# Layout (mirrors the camofox state root): everything lives under
 # $XDG_CONFIG_HOME/moli (persistent, under $REPL_HOME) —
 #   moli              the engine binary (symlinked into $XDG_BIN_HOME)
 #   .env / cookies.json   operator config + the login jar (user data —
-#                     preserved by --clean, like lightpanda's)
+#                     preserved by --clean, like camofox's)
 #   serve.log         lane/tour-created; the autostarted server's log
 # The server process itself keeps its profile data under
 # $XDG_DATA_HOME (Moli's own data dir) — workspace-anchored on repl,
@@ -162,7 +162,7 @@ install_moli() {
   fi
 
   # PATH entry: a symlink in the single bin dir, the real file stays
-  # in the tool's home (the lightpanda state-root shape).
+  # in the tool's home (the camofox state-root shape).
   ln -sfn "$MOLI_BIN" "$XDG_BIN_HOME/moli"
 
   moli_write_launcher
@@ -172,7 +172,7 @@ install_moli() {
   record_tool_path_dirs "$XDG_BIN_HOME"
   wire_tool moli MOLI_HOME MOLI_BIN -- "$XDG_BIN_HOME"
 
-  ok "moli ready — tour: bash $SCRIPTS_DIR/tour.sh --browser moli --machine repl (config: $MOLI_HOME/.env, see .env.example there; preflight: tour.sh --check; the tour venv is the lightpanda lane's)"
+  ok "moli ready — tour: bash $SCRIPTS_DIR/tour.sh --browser moli --machine repl (config: $MOLI_HOME/.env, see .env.example there; preflight: tour.sh --check; the tour venv is the tour's own)"
 }
 
 clean_moli() {

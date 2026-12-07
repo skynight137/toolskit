@@ -102,7 +102,6 @@ back_up_tool() {
     hermes)  hermes_backup ;;
     ollama)  : ;;  # models are preserved in place by clean_ollama (too big to archive)
     camofox) : ;;  # ~/.camofox server state is preserved by clean_camofox
-    lightpanda) : ;;  # tour config + cookie jar are preserved by clean_lightpanda
     moli) : ;;  # tour config + cookie jar are preserved by clean_moli
     tor) : ;;  # DataDirectory + .env.example are preserved by clean_tor
     hermes-chromium) : ;;  # the browser itself is Hermes-managed; clean_ drops only the closure
@@ -122,7 +121,6 @@ clean_paths_for() {
     claude)        echo "$XDG_BIN_HOME/claude" ;;
     hermes)        echo "$HERMES_HOME (backed up via hermes CLI first), hermes launchers, hermes-chromium closure prep" ;;
     camofox)       echo "npm package, $CAMOUFOX_INSTALL_DIR engine, closure (server state PRESERVED)" ;;
-    lightpanda)    echo "$LIGHTPANDA_BIN binary + tour venv (config + cookie jar PRESERVED)" ;;
     moli)          echo "$MOLI_BIN binary + launcher (config + cookie jar PRESERVED)" ;;
     tor)           echo "$TOR_HOME/bundle + $TOR_BIN_DIR/{tor,tor-browser} (DataDirectory + .env.example PRESERVED)" ;;
     hermes-chromium) echo "$HERMES_CHROME_STATE closure + launch-hermes-chrome launcher (the browser itself is Hermes-managed; untouched)" ;;
@@ -598,7 +596,7 @@ clean() {
   local _pf=""
   case "$CLEAN_TARGET" in
     ""|all) _pf="" ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       _pf="$CLEAN_TARGET"; [[ "$_pf" == android-tools ]] && _pf=android; [[ "$_pf" == oc ]] && _pf=opencode ;;
   esac
   if [[ -n "$_pf" ]]; then
@@ -615,7 +613,7 @@ clean() {
   summary="$CLEAN_TARGET"
   hint="bash install.sh --all"
   case "$CLEAN_TARGET" in
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       hint="bash install.sh --$CLEAN_TARGET"
       ;;
   esac
@@ -658,13 +656,12 @@ clean() {
       clean_tailscale
       clean_sshx
       clean_camofox
-      clean_lightpanda
       clean_moli
       clean_tor
       clean_hermes_chromium
       ok "Full toolchain cleanup complete"
       ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|lightpanda|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx)
       # Drop this tool's wiring from the managed blocks FIRST, then remove
       # the binaries + payload. Labels here differ from
       # wire_tool ownership labels: android-tools -> android, oc -> opencode.
@@ -694,7 +691,6 @@ clean() {
         claude)        clean_claude ;;
         hermes)        clean_hermes ;;
         camofox)       clean_camofox ;;
-        lightpanda)    clean_lightpanda ;;
         moli)          clean_moli ;;
         tor)           clean_tor ;;
         hermes-chromium) clean_hermes_chromium ;;
@@ -735,7 +731,6 @@ clean() {
           claude)   clean_claude ;;
           hermes)   clean_hermes ;;
           camofox)  clean_camofox ;;
-          lightpanda) clean_lightpanda ;;
           moli) clean_moli ;;
           tor) clean_tor ;;
           hermes-chromium) clean_hermes_chromium ;;
@@ -752,7 +747,7 @@ clean() {
       done
       ;;
     *)
-      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, lightpanda, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx"
+      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx"
       ;;
   esac
   # Manifest mop-up: remove anything install recorded for the labels this
@@ -763,7 +758,7 @@ clean() {
   # records by design, so it is a no-op there.
   local -a _sweep_labels=()
   case "$CLEAN_TARGET" in
-    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox lightpanda moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx) ;;
+    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx) ;;
     "")  _sweep_labels=("${CLEAN_TOOLS[@]}") ;;
     *)   local _one="$CLEAN_TARGET"
          [[ "$_one" == android-tools ]] && _one=android

@@ -76,7 +76,7 @@ verify_sha256() {
 }
 
 # Verify a download against a PINNED size + SHA256 pair recorded in
-# a lane (the lightpanda/moli pattern): for upstreams that publish no
+# a lane (the tour-venv/moli pattern): for upstreams that publish no
 # checksum asset, the pin recorded when the version was pinned is the
 # reference. Size first (cheap corruption catch), then the digest via
 # verify_sha256. A version bump without refreshed pins dies here,

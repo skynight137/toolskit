@@ -14,7 +14,6 @@ _MENU_ITEMS=(
   "hermes|Hermes (AI Agent)"
   ""
   "camofox|Camofox browser (anti-detection Firefox server)"
-  "lightpanda|Lightpanda browser (lightweight CDP engine — keepalive tours)"
   "tor|Tor browser (expert-bundle daemon + CDP driver — browse via Tor)"
   "rclone|rclone (cloud storage sync)"
   "qbt|qBittorrent-nox (headless BitTorrent)"
@@ -70,7 +69,6 @@ _status_init() {
     "tailscale|tailscale"
     "sshx|sshx"
     "camofox|camofox-browser"
-    "lightpanda|lightpanda"
     "tor|tor"
   )
   local npm_root; npm_root="$(npm root -g 2>/dev/null || true)"
@@ -87,13 +85,6 @@ _status_init() {
       ver="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' \
         "$npm_root/@askjo/camofox-browser/package.json" 2>/dev/null | head -1 || true)"
       [[ -n "$ver" ]] && ver="camofox-browser $ver"
-    elif [[ "$bin" == "lightpanda" ]]; then
-      # Lightpanda has no --version FLAG (it exits 1 as an unknown
-      # command, and the generic probe would read its error line as a
-      # version): the probe is the `version` SUBCOMMAND, which prints
-      # the bare version.
-      ver="$("$path" version 2>/dev/null | head -1 || true)"
-      [[ -n "$ver" ]] && ver="lightpanda $ver"
     elif [[ -n "$path" ]]; then
       ver="$("$path" --version 2>&1 | grep -v '^Picked up' | head -1 || true)"
     fi
@@ -226,7 +217,6 @@ _menu_apply() {
       claude)   INSTALL_CLAUDE=true ;;
       hermes)   INSTALL_HERMES=true ;;
       camofox)  INSTALL_CAMOFOX=true ;;
-      lightpanda) INSTALL_LIGHTPANDA=true ;;
       moli) INSTALL_MOLI=true ;;
       tor) INSTALL_TOR=true ;;
       rclone)   INSTALL_RCLONE=true ;;

@@ -81,15 +81,10 @@ TS_PKGS_BASE="https://pkgs.tailscale.com/stable"
 # tarball the sshx.io/get script pulls. No checksum published.
 SSHX_DOWNLOAD_BASE="https://s3.amazonaws.com/sshx"
 
-# Lightpanda: lightweight headless browser (CDP server) for keep-alive
-# tours. Pinned release — the release publishes NO checksum asset, so
-# tools/lightpanda.sh carries the per-arch size + SHA256 pins computed
-# from the official downloads; they move with this version.
-LIGHTPANDA_VERSION="1.0.6"
-LIGHTPANDA_RELEASE_BASE="https://github.com/lightpanda-io/browser/releases/download"
-# The tour client's playwright pin — the version proven against
-# Lightpanda 1.0.3's CDP in the fleet trial (references/lightpanda.md).
-LIGHTPANDA_PLAYWRIGHT_VERSION="1.65.1"
+# The tour client's playwright pin — the version proven for the tour
+# venv (tools/tour-venv.sh). Playwright is the tour's own runtime,
+# not any browser's.
+TOUR_PLAYWRIGHT_VERSION="1.65.1"
 MOLI_VERSION="1.1.28"
 MOLI_RELEASE_BASE="https://github.com/lexmount/moli/releases/download"
 # Camofox: the npm package is pinned — a bare `npm install -g` would

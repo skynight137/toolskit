@@ -173,7 +173,7 @@ source "$SETUP_TOOLS_DIR/tailscale.sh"
 source "$SETUP_TOOLS_DIR/sshx.sh"
 source "$SCRIPT_DIR/connect-tailnet-repl.sh"  # the repl connect LANE (install_connect); connect-tailnet.sh above is the shared engine
 source "$SETUP_TOOLS_DIR/camofox.sh"
-source "$SETUP_TOOLS_DIR/lightpanda.sh"
+source "$SETUP_TOOLS_DIR/tour-venv.sh"  # install_tour_venv (tour-owned Playwright venv)
 source "$SETUP_TOOLS_DIR/moli.sh"
 source "$SETUP_TOOLS_DIR/tor.sh"
 source "$SETUP_TOOLS_DIR/hermes_chromium.sh"

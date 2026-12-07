@@ -70,9 +70,6 @@ doctor() {
     warn "tailscale: TS_SOCKET/TS_DATA_DIR export missing from the rc block — run 'bash install.sh --fix'"
   fi
   check_tool "sshx" "$XDG_BIN_HOME/sshx"
-  # Lightpanda also takes a SUBCOMMAND ('version'), not a flag — passing
-  # --version exits 1 by design and would read as a broken install.
-  check_tool "Lightpanda" "$XDG_BIN_HOME/lightpanda" version
   # Moli takes the --version FLAG (its `version` is not a subcommand).
   check_tool "Moli" "$XDG_BIN_HOME/moli" --version
   # Tor takes the --version FLAG; the launcher shim sets the bundled lib
@@ -92,13 +89,14 @@ doctor() {
       warn "tor installed but the daemon is not running (SOCKS 127.0.0.1:$_tor_socks silent) — start on demand: tor-browser <url>"
     fi
   fi
-  if [[ -x "$XDG_BIN_HOME/lightpanda" ]]; then
-    if [[ -x "${LIGHTPANDA_HOME:-}/venv/bin/python" ]] \
-       && "${LIGHTPANDA_HOME}/venv/bin/python" -c 'import playwright' 2>/dev/null; then
-      ok "lightpanda tour venv: playwright importable (${LIGHTPANDA_HOME}/venv)"
-    else
-      warn "lightpanda tour venv missing or playwright not importable (${LIGHTPANDA_HOME:-}/venv) — the tour cannot run; run: bash install.sh --lightpanda"
-    fi
+  # Tour venv (tools/tour-venv.sh): the tour's own Playwright runtime.
+  # Warn-only — the tour cannot run without it, but a box that never
+  # runs a tour must not fail its doctor run over it.
+  local _tour_py="${TOUR_VENV:-${TOUR_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tour}/venv}/bin/python"
+  if [[ -x "$_tour_py" ]] && "$_tour_py" -c 'import playwright' 2>/dev/null; then
+    ok "tour venv: playwright importable ($_tour_py)"
+  else
+    warn "tour venv missing or playwright not importable — the tour cannot run; run: bash install.sh --tour-venv"
   fi
   # The .replit TOML writer's interpreter. dotreplit.py is stdlib-only, so
   # the only requirement is a python3 (3.11+ for tomllib; the script falls

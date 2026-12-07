@@ -64,14 +64,12 @@ Options:
                         Camoufox engine into the persistent cache, applies the Replit
                         lib closure + WebGL auto-skip, then run: camofox-browser
                         (API on http://127.0.0.1:9377)
-  -lp, --lightpanda         Install Lightpanda (lightweight CDP browser engine,
-                        pinned 1.0.3 binary, SHA256-verified) + the keep-alive
-                        tour venv under \$LIGHTPANDA_HOME
-                        (\$XDG_CONFIG_HOME/lightpanda). No resident server:
-                        scripts/tour.sh opens one project at a time
-                        (~380 MB per stop, zero idle). Not part of --all;
-                        install it explicitly where a fleet tour runs.
-                        See references/lightpanda.md
+  -tv, --tour-venv          Install the tour venv (the tour client's Python +
+                        Playwright, tools/tour-venv.sh) under \$TOUR_HOME
+                        (\$XDG_CONFIG_HOME/tour). Playwright is the tour's
+                        own runtime, not any browser's — the tour and its
+                        engines (moli, patchright, cloakbrowser) run from
+                        it. Part of --all.
   -t,  --tor                Install Tor browser (expert bundle $TOR_BROWSER_VERSION,
                         tor $TOR_VERSION, SHA256-verified) + the headless
                         Chromium-over-CDP driver: the daemon is a userspace
@@ -102,7 +100,7 @@ Options:
                         tools to remove). An explicit target skips the menu:
                         \`--clean all\` (or \`--clean --all\`) removes everything;
                         --clean node|uv|android-tools|oc|opencode|ollama|
-                        claude|hermes|camofox|lightpanda|hermes-chromium|
+                        claude|hermes|camofox|hermes-chromium|
                         rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx
                         removes one tool
                         (tailscale = biner + sshd connect + state + wiring ssh).
@@ -114,7 +112,7 @@ Options:
                         to $XDG_CONFIG_HOME/hermes/hermes-backup.zip BEFORE its
                         dir is removed (left intact if the backup fails);
                         ollama models,
-                        camofox server state and the lightpanda tour config +
+                        camofox server state and the tour config +
                         cookie jar are preserved.
                         NON-INTERACTIVE: a bare \`--clean\` with no target is
                         REFUSED (it would wipe everything, Hermes included).
@@ -178,8 +176,8 @@ parse_args() {
       --ssh)                        TS_SSH=true ;;
       -w|--workflow)             INSTALL_CONNECT=true; INSTALL_TAILSCALE=true; WF=true ;;
       -cm|--camofox)             INSTALL_CAMOFOX=true ;;
-      -lp|--lightpanda)          INSTALL_LIGHTPANDA=true ;;
       -mo|--moli)                INSTALL_MOLI=true ;;
+      -tv|--tour-venv)           INSTALL_TOUR_VENV=true ;;
       -t|--tor)                  INSTALL_TOR=true ;;
       -hb|--hermes-browser|--hermes-chromium) INSTALL_HERMES_CHROMIUM=true ;;
       -d|--doctor)               DOCTOR=true ;;
@@ -226,7 +224,7 @@ parse_args() {
      && ! $INSTALL_QBT && ! $INSTALL_ARIA2 && ! $INSTALL_FFMPEG && ! $INSTALL_7Z \
      && ! $INSTALL_CAMOFOX && ! $INSTALL_CLOUDFLARED \
      && ! $INSTALL_TAILSCALE && ! $INSTALL_SSHX && ! $INSTALL_CONNECT \
-     && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_LIGHTPANDA && ! $INSTALL_MOLI \
+     && ! $INSTALL_HERMES_CHROMIUM && ! $INSTALL_MOLI && ! $INSTALL_TOUR_VENV \
      && ! $INSTALL_TOR \
      && ! $DOCTOR && ! $FIX && ! $LIST_STATE; then
     INSTALL_ALL=true
@@ -251,6 +249,7 @@ parse_args() {
     INSTALL_CONNECT=true
     INSTALL_CAMOFOX=true
     INSTALL_HERMES_CHROMIUM=true
+    INSTALL_TOUR_VENV=true
   fi
 }
 

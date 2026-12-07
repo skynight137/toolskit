@@ -121,6 +121,7 @@ esac
 # HERMES_HOME (venv, config, state) — the toolskit home, not the repl
 # workspace path. install_hermes wipes + reinstalls this dir.
 HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}"
+HERMES_LAUNCHER_DIR="${HERMES_LAUNCHER_DIR:-$HERMES_HOME/hermes-agent/.hermes/bin}"
 # OLLAMA_INSTALL_DIR / OLLAMA_MODELS live in platform/repl/common.sh
 # and platform/muse/common.sh; define them here. Same guard as
 # JAVA_HOME: install_ollama replaces the install dir wholesale

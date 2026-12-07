@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --opencode | --qbittorrent | --java | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --opencode | --qbittorrent | --java | --ollama | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -43,6 +43,7 @@
 #   --opencode           install OpenCode (pinned $OPENCODE_VERSION; detect-and-reuse)
 #   --qbittorrent        install qBittorrent-nox (pinned $QBT_VERSION; detect-and-reuse)
 #   --java               install Eclipse Temurin JDK (major $JAVA_MAJOR, latest GA; detect-and-reuse by major)
+#   --ollama             install Ollama LLM runtime (pinned $OLLAMA_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -101,6 +102,17 @@ case "${JAVA_HOME:-}" in
   "$HOME"/*) ;;
   *) JAVA_HOME="$XDG_DATA_HOME/java" ;;
 esac
+# OLLAMA_INSTALL_DIR / OLLAMA_MODELS live in platform/repl/common.sh
+# and platform/muse/common.sh; define them here. Same guard as
+# JAVA_HOME: install_ollama replaces the install dir wholesale
+# (rm -rf), so a preset pointing outside the managed tree must never
+# be inherited (no such preset exists on xbotz today — this is the
+# java lesson applied before it can bite).
+case "${OLLAMA_INSTALL_DIR:-}" in
+  "$HOME"/*) ;;
+  *) OLLAMA_INSTALL_DIR="$XDG_DATA_HOME/ollama" ;;
+esac
+OLLAMA_MODELS="${OLLAMA_MODELS:-$OLLAMA_INSTALL_DIR/models}"
 
 # Platform identity for the shared rc writer (mirrors profile-muse.sh):
 # this box is not Replit, the rc target is ~/.bashrc, and the wiring
@@ -161,6 +173,7 @@ source "$_TOOLS_DIR/ori.sh"         # install_ori
 source "$_TOOLS_DIR/opencode.sh"    # install_opencode
 source "$_TOOLS_DIR/qbittorrent.sh"  # install_qbt
 source "$_TOOLS_DIR/java.sh"        # install_java_tools, java_major_of, ensure_java
+source "$_TOOLS_DIR/ollama.sh"      # install_ollama
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -170,7 +183,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_OLLAMA=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -192,6 +205,7 @@ while [[ $# -gt 0 ]]; do
     --opencode)    DO_OPENCODE=1; SELECTED=1; shift ;;
     --qbittorrent) DO_QBITTORRENT=1; SELECTED=1; shift ;;
     --java)        DO_JAVA=1; SELECTED=1; shift ;;
+    --ollama)      DO_OLLAMA=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -204,7 +218,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --opencode, --qbittorrent, --java, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --opencode, --qbittorrent, --java, --ollama, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -453,6 +467,34 @@ phase_java() {
   install_java_tools
 }
 
+phase_ollama() {
+  step "Ollama (detect-and-reuse)"
+  # install_ollama has no self-detect — it always re-downloads the
+  # ~700 MB tarball. The phase detect is what makes a re-run cheap.
+  if command -v ollama >/dev/null 2>&1; then
+    local _have
+    # --version warns about the (not running) server on line 1 and
+    # reports the client version on line 2, so grep the whole output,
+    # not just the first line.
+    _have="$(ollama --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+    if [[ "$_have" == "$OLLAMA_VERSION" ]]; then
+      ok "ollama already installed: ollama $_have"
+      return 0
+    fi
+    step "ollama ${_have:-unknown} present, pinned is $OLLAMA_VERSION — reinstalling"
+  fi
+  # install_ollama needs zstd and installs it with a bare apt-get
+  # (it assumes root); on ibox exec runs as non-root user with
+  # passwordless sudo, so install it here first with $SUDO — the
+  # installer's own block then finds it present and skips.
+  if ! command -v zstd >/dev/null 2>&1; then
+    step "zstd missing — installing (ollama prerequisite)"
+    $SUDO apt-get update -qq || warn "apt-get update failed (continuing)"
+    $SUDO apt-get install -y -qq zstd || die "zstd install failed"
+  fi
+  install_ollama
+}
+
 phase_fmjs() {
   step "file-manager.js unit (:$FMJS_PORT, root $FMJS_ROOT)"
   local src="$REPO_ROOT/tools/file-manager.js"
@@ -676,6 +718,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_OPENCODE -eq 1 ]] && phase_opencode
 [[ $DO_QBITTORRENT -eq 1 ]] && phase_qbittorrent
 [[ $DO_JAVA -eq 1 ]] && phase_java
+[[ $DO_OLLAMA -eq 1 ]] && phase_ollama
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

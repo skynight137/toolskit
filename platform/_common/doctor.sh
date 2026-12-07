@@ -13,7 +13,7 @@ doctor() {
   : "${REPLIT_MODE:=false}"
   : "${REPLIT_BASHRC_FILE:=}"
   : "${REPLIT_BASHRC:=}"
-  : "${CAMOUFOX_PLAYWRIGHT_MAX:=}"
+  : "${CAMOFOX_PLAYWRIGHT_MAX:=}"
   : "${CAMOFOX_ENV_SNIPPET:=}"
   : "${CAMOFOX_CLOSURE_FILE:=}"
   : "${CAMOFOX_PROFILE_DIR:=}"

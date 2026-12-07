@@ -131,7 +131,7 @@ manifest_record_for() {
     hermes)  manifest_record hermes "$HERMES_HOME" ;;
     camofox) manifest_record camofox "$(camofox_pkg_dir 2>/dev/null || true)" "$CAMOUFOX_INSTALL_DIR" \
                "$XDG_BIN_HOME/camofox-browser" "$XDG_BIN_HOME/launch-camofox-browser" \
-               "$CAMOUFOX_CLOSURE_FILE" "$CAMOUFOX_ENV_SNIPPET" ;;
+               "$CAMOFOX_CLOSURE_FILE" "$CAMOFOX_ENV_SNIPPET" ;;
     moli) manifest_record moli "$MOLI_BIN" \
                "$XDG_BIN_HOME/moli" "$XDG_BIN_HOME/launch-moli" ;;
     tour-venv) manifest_record tour-venv "$TOUR_HOME" "$TOUR_VENV" ;;

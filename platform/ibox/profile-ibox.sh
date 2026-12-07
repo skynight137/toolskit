@@ -48,16 +48,10 @@
 #   --camofox            install Camofox anti-detection Firefox server (npm-global @askjo/camofox-browser, pinned $CAMOFOX_VERSION; detect-and-reuse; the Nix closure is repl-only and skipped here — system libs come from apt)
 #   --hermes             install Hermes Agent (upstream installer; detect-and-reuse)
 #   --podman             install static Podman (pinned $PODMAN_VERSION + keeper; detect-and-reuse)
-#   --android            warn only, no install: InstaBox provides Android-
-#                        platform machines directly — use one of those
-#                        instead of manual SDK preparation on this box.
-#                        (user rule 2026-12-08)
+#   --android-tools      install Android SDK toolchain (latest: cmdline-tools + platform android-37.0 + build-tools 37.0.0 + platform-tools; detect-and-reuse; needs ~5 GB in $WORKSPACE)
+#   --android            alias for --android-tools
 #
 # Deliberately NOT wired on ibox (step 3 review, 2026-12-07):
-#   android    NOT wired: manual SDK preparation is replaced by a warning
-#              (--android prints it and installs nothing). InstaBox
-#              provides Android-platform machines directly — use one of
-#              those instead. The JDK alone is --java.
 #   bin/root   shared modules (platform/_common/), not tools — already
 #              sourced where needed; nothing to wire.
 #   --fmjs               install the file-manager unit
@@ -198,6 +192,7 @@ source "$_TOOLS_DIR/claude.sh"      # install_claude
 source "$_TOOLS_DIR/opencode.sh"    # install_opencode
 source "$_TOOLS_DIR/qbittorrent.sh"  # install_qbt
 source "$_TOOLS_DIR/java.sh"        # install_java_tools, java_major_of, ensure_java
+source "$_TOOLS_DIR/android.sh"     # install_android_tools (needs java.sh + $WORKSPACE + $SDK)
 source "$_TOOLS_DIR/ollama.sh"      # install_ollama
 source "$_TOOLS_DIR/moli.sh"        # install_moli
 source "$_TOOLS_DIR/tor.sh"         # install_tor (TOR_HOME/TOR_VERSION defined here)
@@ -213,7 +208,15 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_OLLAMA=0 DO_MOLI=0 DO_TOR=0 DO_CAMOFOX=0 DO_HERMES=0 DO_PODMAN=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+# WORKSPACE is the general box pattern (~/workspace); create it when
+# missing (user rule 2026-12-08). The Android lane needs it for the
+# disk check and local.properties.
+WORKSPACE="${WORKSPACE:-$HOME/workspace}"
+mkdir -p "$WORKSPACE"
+# Android SDK home (same shape as the repl profile).
+SDK="${SDK:-$XDG_DATA_HOME/android-sdk}"
+ANDROID_HOME="${ANDROID_HOME:-$SDK}"
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_ANDROID=0 DO_OLLAMA=0 DO_MOLI=0 DO_TOR=0 DO_CAMOFOX=0 DO_HERMES=0 DO_PODMAN=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -234,13 +237,13 @@ while [[ $# -gt 0 ]]; do
     --opencode)    DO_OPENCODE=1; SELECTED=1; shift ;;
     --qbittorrent) DO_QBITTORRENT=1; SELECTED=1; shift ;;
     --java)        DO_JAVA=1; SELECTED=1; shift ;;
+    --android-tools|--android) DO_ANDROID=1; SELECTED=1; shift ;;
     --ollama)      DO_OLLAMA=1; SELECTED=1; shift ;;
     --moli)        DO_MOLI=1; SELECTED=1; shift ;;
     --tor)         DO_TOR=1; SELECTED=1; shift ;;
     --camofox)     DO_CAMOFOX=1; SELECTED=1; shift ;;
     --hermes)      DO_HERMES=1; SELECTED=1; shift ;;
     --podman)      DO_PODMAN=1; SELECTED=1; shift ;;
-    --android)     warn "Android on ibox: InstaBox provides Android-platform machines directly — use one of those instead of manual SDK preparation here (nothing installed)"; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -253,7 +256,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --opencode, --qbittorrent, --java, --ollama, --moli, --tor, --camofox, --hermes, --podman, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --opencode, --qbittorrent, --java, --android-tools, --ollama, --moli, --tor, --camofox, --hermes, --podman, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -482,6 +485,23 @@ phase_java() {
     $SUDO apt-get install -y -qq wget || die "wget install failed"
   fi
   install_java_tools
+}
+
+phase_android() {
+  step "Android SDK (detect-and-reuse)"
+  # Reuse test: adb present + the pinned platform installed. The
+  # installer (install_android_tools) re-installs cmdline-tools + Java
+  # and re-accepts licenses on a fresh run, so this cheap check is the
+  # idempotency guard. Install only — no emulator, no device, no
+  # service. (User rule 2026-12-08, reversing the warn-only: the
+  # toolskit uses latest versions and some projects need the latest
+  # SDK to be compatible.)
+  if [[ -x "$SDK/platform-tools/adb" ]] \
+     && [[ -d "$SDK/platforms/$ANDROID_PLATFORM" ]]; then
+    ok "android SDK already installed: $ANDROID_PLATFORM ($SDK)"
+    return 0
+  fi
+  install_android_tools
 }
 
 phase_ollama() {
@@ -800,6 +820,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_OPENCODE -eq 1 ]] && phase_opencode
 [[ $DO_QBITTORRENT -eq 1 ]] && phase_qbittorrent
 [[ $DO_JAVA -eq 1 ]] && phase_java
+[[ $DO_ANDROID -eq 1 ]] && phase_android
 [[ $DO_OLLAMA -eq 1 ]] && phase_ollama
 [[ $DO_MOLI -eq 1 ]] && phase_moli
 [[ $DO_TOR -eq 1 ]] && phase_tor

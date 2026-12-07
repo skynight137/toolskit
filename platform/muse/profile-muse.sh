@@ -145,6 +145,8 @@ while [[ $# -gt 0 ]]; do
     -sx|--sshx) INSTALL_SSHX=true; SELECTED=1; shift ;;
     -pd|--podman) INSTALL_PODMAN=true; SELECTED=1; shift ;;
     -j|--java) INSTALL_JAVA=true; SELECTED=1; shift ;;
+    -at|--android-tools) INSTALL_ANDROID=true; SELECTED=1; shift ;;
+    -m|--moli) INSTALL_MOLI=true; SELECTED=1; shift ;;
     --tour-venv) INSTALL_TOUR_VENV=true; SELECTED=1; shift ;;
     --all) INSTALL_ALL=true; SELECTED=1; shift ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
@@ -203,7 +205,12 @@ case "${JAVA_HOME:-}" in
   "$HOME"/*) ;;
   *) JAVA_HOME="$XDG_DATA_HOME/java" ;;
 esac
+# Android SDK home (same shape as the repl profile).
+SDK="${SDK:-$XDG_DATA_HOME/android-sdk}"
+ANDROID_HOME="${ANDROID_HOME:-$SDK}"
 source "$_TOOLS_DIR/java.sh"  # install_java (Temurin JDK, JAVA_MAJOR)
+source "$_TOOLS_DIR/android.sh"  # install_android_tools (needs java.sh + $WORKSPACE + $SDK)
+source "$_TOOLS_DIR/moli.sh"  # install_moli (Moli headless browser, $MOLI_VERSION)
 SETUP_LIB_DIR="$_TOOLS_DIR"
 # Tor browser lane (dual-profile module — core.sh helpers only, so it loads
 # here too). Sourced unconditionally; --tor calls install_tor.

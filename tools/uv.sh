@@ -82,7 +82,7 @@ install_uv() {
   # toolchain block) so every later shell gets the same treatment —
   # no more slow-download drama, for any uv use, not just Hermes.
   local uv_vars=(UV_PYTHON_DOWNLOADS UV_PYTHON_PREFERENCE PYTHONPATH)
-  if [[ "$REPLIT_MODE" != true ]]; then
+  if [[ "${REPLIT_MODE:-false}" != true ]]; then
     export UV_CONCURRENT_DOWNLOADS=1 UV_HTTP_TIMEOUT=120
     uv_vars+=(UV_CONCURRENT_DOWNLOADS UV_HTTP_TIMEOUT)
   fi

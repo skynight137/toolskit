@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -30,6 +30,8 @@
 #                        mutually exclusive with --openssh. The box's
 #                        OpenSSH stays untouched unless --openssh is given.
 #   --node               install Node.js (detect-and-reuse)
+#   --uv                 install uv, the Python package/runtime manager
+#                        (pinned $UV_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -75,6 +77,44 @@ export XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_BIN_HOME
 # NODE_DIR lives in platform/muse/common.sh (muse-only); define it here.
 NODE_DIR="${NODE_DIR:-$XDG_DATA_HOME/node}"
 
+# Platform identity for the shared rc writer (mirrors profile-muse.sh):
+# this box is not Replit, the rc target is ~/.bashrc, and the wiring
+# registries start empty. Installers (tools/*.sh) call record_tool_* /
+# wire_tool and read REPLIT_MODE — all of it must exist here, because the
+# ibox profile does not source platform/muse/common.sh.
+REPLIT_MODE=false
+BASHRC="$HOME/.bashrc"
+declare -A _PRESET_ENV=()
+while IFS= read -r _env_name; do
+  [[ "$_env_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && _PRESET_ENV["$_env_name"]="${!_env_name}"
+done < <(compgen -e)
+_TOOL_ENV_VARS=()
+_TOOL_PATH_DIRS=()
+declare -A _WIRE_OWNER=()
+record_tool_env_vars() {
+  local v
+  for v in "$@"; do
+    [[ " ${_TOOL_ENV_VARS[*]-} " == *" $v "* ]] || _TOOL_ENV_VARS+=("$v")
+  done
+}
+record_tool_path_dirs() {
+  local d
+  for d in "$@"; do
+    [[ " ${_TOOL_PATH_DIRS[*]-} " == *" $d "* ]] || _TOOL_PATH_DIRS+=("$d")
+  done
+}
+wire_tool() {
+  # Ownership map for --clean (not implemented for ibox yet); record it
+  # anyway so a future clean can resolve line owners.
+  local tool="$1"; shift
+  local item
+  for item in "$@"; do
+    [[ "$item" == "--" ]] && continue
+    [[ -n "${_WIRE_OWNER[$item]:-}" ]] && _WIRE_OWNER["$item"]+="," || true
+    _WIRE_OWNER["$item"]+="$tool"
+  done
+}
+
 _SETUP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$_SETUP_DIR/../.." && pwd)"
 _COMMON_DIR="$REPO_ROOT/platform/_common"
@@ -84,6 +124,7 @@ source "$_COMMON_DIR/versions.sh" # shared pins (NODE_MAJOR, TS_VERSION, ...)
 source "$_COMMON_DIR/bin.sh"      # symlink_bins
 source "$_COMMON_DIR/rc.sh"       # record_tool_path_dirs / wire_tool (node lane)
 source "$_TOOLS_DIR/node.sh"      # install_node (fallback when no system node)
+source "$_TOOLS_DIR/uv.sh"        # install_uv
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -93,7 +134,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -103,6 +144,7 @@ while [[ $# -gt 0 ]]; do
     --ts-connect)  DO_TS_CONNECT=1; SELECTED=1; shift ;;
     --ts)          DO_TS=1; SELECTED=1; shift ;;
     --node)        DO_NODE=1; SELECTED=1; shift ;;
+    --uv)          DO_UV=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -115,7 +157,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -166,6 +208,20 @@ phase_node() {
   step "no system node — managed install (NODE_MAJOR=$NODE_MAJOR)"
   install_node
   ok "node installed: $(node --version)"
+}
+
+phase_uv() {
+  step "uv (detect-and-reuse)"
+  if command -v uv >/dev/null 2>&1; then
+    local _have
+    _have="$(uv --version 2>/dev/null | awk '{print $2}')"
+    if [[ "$_have" == "$UV_VERSION" ]]; then
+      ok "uv already installed: $(uv --version 2>/dev/null | head -1)"
+      return 0
+    fi
+    step "uv $_have present, pinned is $UV_VERSION — reinstalling"
+  fi
+  install_uv
 }
 
 phase_fmjs() {
@@ -379,7 +435,11 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_TS -eq 1 ]] && phase_apt
 [[ $DO_TS -eq 1 ]] && phase_ts
 [[ $DO_NODE -eq 1 ]] && phase_node
+[[ $DO_UV -eq 1 ]] && phase_uv
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect
+# Persist this run's tool wiring into ~/.bashrc (minimal block). No-op
+# when nothing was registered — write_bashrc checks that itself.
+write_bashrc
 ok "profile-ibox done: $TS_HOSTNAME"

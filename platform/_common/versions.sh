@@ -99,8 +99,10 @@ HERMES_INSTALL_URL="https://hermes-agent.nousresearch.com/install.sh"
 # The lane (tools/podman.sh) verifies the tarball against
 # PODMAN_TARBALL_SHA256 — the SHA256 of the v6.1.4 podman-linux-amd64
 # asset, computed from the verified bundle already on muse-hop.
-# The lane prefers the local eval tarball when its SHA256 matches this
-# pin, and downloads from PODMAN_RELEASE_BASE otherwise.
+# PODMAN_TARBALL_SIZE is its byte size (same bundle). The lane prefers
+# the local eval tarball when its SHA256 matches this pin, and downloads
+# from PODMAN_RELEASE_BASE otherwise.
 PODMAN_VERSION="6.1.4"
 PODMAN_RELEASE_BASE="https://github.com/mgoltzsche/podman-static/releases/download"
 PODMAN_TARBALL_SHA256="9dd51073fac5a1742f88cf3caff5554615cb4d67ba554d25e8807be635547af5"
+PODMAN_TARBALL_SIZE="34864320"

@@ -198,7 +198,7 @@ install_podman() {
     else
       echo "  Downloading $asset"
       curl -fsSL "$url" -o "$tmp" || die "podman download failed: $url"
-      verify_pinned_asset "$tmp" "" "$PODMAN_TARBALL_SHA256" "podman ($asset)"
+      verify_pinned_asset "$tmp" "$PODMAN_TARBALL_SIZE" "$PODMAN_TARBALL_SHA256" "podman ($asset)"
     fi
     mkdir -p "$HOME/podman-static"
     tar --no-same-owner -xzf "$tmp" -C "$HOME/podman-static" || die "podman archive extract failed"

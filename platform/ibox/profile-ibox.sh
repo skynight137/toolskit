@@ -46,12 +46,16 @@
 #   --moli               install Moli headless browser (pinned $MOLI_VERSION; detect-and-reuse)
 #   --lightpanda         install Lightpanda headless browser + tour venv (pinned $LIGHTPANDA_VERSION; detect-and-reuse)
 #   --tor                install Tor expert bundle + drivers (pinned $TOR_BROWSER_VERSION / tor $TOR_VERSION; detect-and-reuse)
+#   --android            warn only, no install: InstaBox provides Android-
+#                        platform machines directly — use one of those
+#                        instead of manual SDK preparation on this box.
+#                        (user rule 2026-12-08)
 #
 # Deliberately NOT wired on ibox (step 3 review, 2026-12-07):
-#   android    hard $WORKSPACE dependency (disk check + local.properties;
-#              repl-workspace concept, undefined on ibox) and ~5 GB SDK
-#              footprint on a 20 GB box; no Android need on ibox. The
-#              JDK alone is --java.
+#   android    NOT wired: manual SDK preparation is replaced by a warning
+#              (--android prints it and installs nothing). InstaBox
+#              provides Android-platform machines directly — use one of
+#              those instead. The JDK alone is --java.
 #   podman     muse-hop design (keeper exists to survive muse-hop
 #              redeploys where /etc is wiped; watcher hook is muse-only;
 #              crun wrapper logs to $HOME/workspace/logs); no container
@@ -232,6 +236,7 @@ while [[ $# -gt 0 ]]; do
     --moli)        DO_MOLI=1; SELECTED=1; shift ;;
     --lightpanda)  DO_LIGHTPANDA=1; SELECTED=1; shift ;;
     --tor)         DO_TOR=1; SELECTED=1; shift ;;
+    --android)     warn "Android on ibox: InstaBox provides Android-platform machines directly — use one of those instead of manual SDK preparation here (nothing installed)"; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;

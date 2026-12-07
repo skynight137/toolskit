@@ -210,8 +210,18 @@ camofox_pin_playwright() {
   echo "  playwright-core $cur -> $CAMOFOX_PLAYWRIGHT_MAX (engine juggler has no bypassServiceWorker)"
   # --no-save: the enclosing package.json is regenerated on the next global
   # install, so writing the pin there would be silently undone.
-  npm install --prefix "$pkg" --no-audit --no-fund --no-save "playwright-core@$CAMOFOX_PLAYWRIGHT_MAX" >/dev/null 2>&1 \
-    || { warn "playwright-core pin failed — cookie import will 500 until it is pinned"; return 0; }
+  # Capture npm's output: a bare `>/dev/null 2>&1` hides the reason when
+  # the pin fails (it failed twice inside the installer on 2026-12-08 while
+  # succeeding standalone — transient, but undiagnosable). Show the tail
+  # on failure so a fresh-VM failure names its cause.
+  local _pin_log; _pin_log="$(mktemp)"
+  if ! npm install --prefix "$pkg" --no-audit --no-fund --no-save "playwright-core@$CAMOFOX_PLAYWRIGHT_MAX" >"$_pin_log" 2>&1; then
+    warn "playwright-core pin failed — cookie import will 500 until it is pinned (npm log tail):"
+    tail -5 "$_pin_log" >&2 || true
+    rm -f "$_pin_log"
+    return 0
+  fi
+  rm -f "$_pin_log"
   local new; new="$(node -p "require('$pj').version" 2>/dev/null || true)"
   if [[ "$new" == "$CAMOFOX_PLAYWRIGHT_MAX" ]]; then
     ok "playwright-core pinned at $CAMOFOX_PLAYWRIGHT_MAX (restart the camofox server to load it)"

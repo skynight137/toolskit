@@ -15,7 +15,7 @@
 #
 # Usage (via the unified entry):
 #   bash install.sh --machine ibox [--ts-hostname <name>] [--ts-ssh] [--verify]
-#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --opencode | --qbittorrent | --java | --ollama | --moli | --lightpanda | --fmjs | --openssh | --ts-connect
+#   bash install.sh --machine ibox --ts | --node | --uv | --7z | --rclone | --ffmpeg | --cloudflared | --sshx | --aria2c | --claude | --ori | --opencode | --qbittorrent | --java | --ollama | --moli | --lightpanda | --tor | --fmjs | --openssh | --ts-connect
 #   (no phase flag = full setup: ts + node + fmjs + ts-connect;
 #    --openssh is opt-in, never part of the default)
 #
@@ -46,6 +46,7 @@
 #   --ollama             install Ollama LLM runtime (pinned $OLLAMA_VERSION; detect-and-reuse)
 #   --moli               install Moli headless browser (pinned $MOLI_VERSION; detect-and-reuse)
 #   --lightpanda         install Lightpanda headless browser + tour venv (pinned $LIGHTPANDA_VERSION; detect-and-reuse)
+#   --tor                install Tor expert bundle + drivers (pinned $TOR_BROWSER_VERSION / tor $TOR_VERSION; detect-and-reuse)
 #   --fmjs               install the file-manager unit
 #   --fmjs-root <path>   root dir the file-manager unit serves
 #                        (default: $HOME — the persistent disk)
@@ -183,6 +184,7 @@ source "$_TOOLS_DIR/java.sh"        # install_java_tools, java_major_of, ensure_
 source "$_TOOLS_DIR/ollama.sh"      # install_ollama
 source "$_TOOLS_DIR/moli.sh"        # install_moli
 source "$_TOOLS_DIR/lightpanda.sh"  # install_lightpanda
+source "$_TOOLS_DIR/tor.sh"         # install_tor (TOR_HOME/TOR_VERSION defined here)
 
 SERVICE_USER="$(id -un)"
 if [[ $EUID -eq 0 ]]; then SUDO=""; else
@@ -192,7 +194,7 @@ fi
 
 TS_HOSTNAME="$(hostname)"
 TS_SSH=0 VERIFY=0 SELECTED=0
-DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_OLLAMA=0 DO_MOLI=0 DO_LIGHTPANDA=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
+DO_TS=0 DO_NODE=0 DO_UV=0 DO_7Z=0 DO_RCLONE=0 DO_FFMPEG=0 DO_CLOUDFLARED=0 DO_SSHX=0 DO_ARIA2C=0 DO_CLAUDE=0 DO_ORI=0 DO_OPENCODE=0 DO_QBITTORRENT=0 DO_JAVA=0 DO_OLLAMA=0 DO_MOLI=0 DO_LIGHTPANDA=0 DO_TOR=0 DO_FMJS=0 DO_OPENSSH=0 DO_TS_CONNECT=0
 FMJS_ROOT="$HOME"
 FMJS_PORT=8091
 while [[ $# -gt 0 ]]; do
@@ -217,6 +219,7 @@ while [[ $# -gt 0 ]]; do
     --ollama)      DO_OLLAMA=1; SELECTED=1; shift ;;
     --moli)        DO_MOLI=1; SELECTED=1; shift ;;
     --lightpanda)  DO_LIGHTPANDA=1; SELECTED=1; shift ;;
+    --tor)         DO_TOR=1; SELECTED=1; shift ;;
     --fmjs)        DO_FMJS=1; SELECTED=1; shift ;;
     --openssh)     DO_OPENSSH=1; SELECTED=1; shift ;;
     --fmjs-root)   FMJS_ROOT="$2"; shift 2 ;;
@@ -229,7 +232,7 @@ done
 # --verify is a read-only mode: combining it with a phase flag used to
 # silently ignore the phases (only verify ran). Fail loudly instead.
 if [[ $VERIFY -eq 1 && $SELECTED -gt 0 ]]; then
-  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --opencode, --qbittorrent, --java, --ollama, --moli, --lightpanda, --fmjs, --openssh, --ts-connect)"
+  die "--verify is read-only — do not combine it with a phase flag (--ts, --node, --uv, --7z, --rclone, --ffmpeg, --cloudflared, --sshx, --aria2c, --claude, --ori, --opencode, --qbittorrent, --java, --ollama, --moli, --lightpanda, --tor, --fmjs, --openssh, --ts-connect)"
 fi
 # One SSH lane per VM (fleet rule 2026-12-03): Tailscale SSH and the
 # OpenSSH lane are mutually exclusive.
@@ -532,6 +535,18 @@ phase_lightpanda() {
   install_lightpanda
 }
 
+phase_tor() {
+  step "Tor (detect-and-reuse)"
+  # Mirror the installer's own reuse test (the bundle binary with
+  # its own lib dir on LD_LIBRARY_PATH, not the launcher shim).
+  if [[ -x "$TOR_HOME/bundle/tor/tor" ]] \
+     && [[ "$(LD_LIBRARY_PATH="$TOR_HOME/bundle/tor" "$TOR_HOME/bundle/tor/tor" --version 2>/dev/null | head -1 || true)" == "Tor version $TOR_VERSION"* ]]; then
+    ok "tor already installed: tor $TOR_VERSION ($TOR_HOME/bundle)"
+    return 0
+  fi
+  install_tor
+}
+
 phase_fmjs() {
   step "file-manager.js unit (:$FMJS_PORT, root $FMJS_ROOT)"
   local src="$REPO_ROOT/tools/file-manager.js"
@@ -758,6 +773,7 @@ if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
 [[ $DO_OLLAMA -eq 1 ]] && phase_ollama
 [[ $DO_MOLI -eq 1 ]] && phase_moli
 [[ $DO_LIGHTPANDA -eq 1 ]] && phase_lightpanda
+[[ $DO_TOR -eq 1 ]] && phase_tor
 [[ $DO_FMJS -eq 1 ]] && phase_fmjs
 [[ $DO_OPENSSH -eq 1 ]] && phase_openssh
 [[ $DO_TS_CONNECT -eq 1 ]] && phase_ts_connect

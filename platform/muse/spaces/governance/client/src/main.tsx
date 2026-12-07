@@ -2,8 +2,10 @@ import { spaceQueryClient } from "@hatch/space-sdk/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { App, GOV_VERSION } from "./App";
 import "./theme.css";
+
+console.log(`governance ${GOV_VERSION}`);
 
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
 if (!rootEl) {

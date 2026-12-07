@@ -7,11 +7,14 @@ import { api, type ApiResponse } from "./api";
 
 const FIELDS = actionFields<typeof Actions>();
 
+// Versioned in git from here on; bump GOV_VERSION on every change
+// (mirrors file-manager's FM_VERSION — footer shows it, main.tsx logs it).
+export const GOV_VERSION = "1.0.0";
+
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
 type SectionId =
   | "approvals"
-  | "heartbeat"
   | "services"
   | "hooks"
   | "crons"
@@ -572,7 +575,6 @@ function SectionGuide(props: {
   section: SectionId;
   kind: "info" | "help";
   refreshedAt: string | null;
-  heartbeatSyncedAt: string | null;
   onClose: () => void;
 }) {
   const label = SECTIONS.find((s) => s.id === props.section)?.label ?? "";
@@ -588,19 +590,6 @@ function SectionGuide(props: {
         atau diarsipkan (ARCHIVED). Record dimiliki panel ini — keputusan,
         catatan, dan perpindahan status disimpan di database Governance.
         Angka besar di atas papan adalah jumlah proposal PENDING saat ini.
-      </p>
-    ),
-    heartbeat: (
-      <p>
-        ~/state/heartbeat/jobs.json adalah sumber kebenaran tunggal untuk
-        state job: panel membaca file itu apa adanya (getState) dan tidak
-        menyimpan salinan daftar job sendiri. Wake membaca/menulis file
-        yang sama secara langsung; hasil run ditulis kembali ke file itu
-        (saveHeartbeatStatus). Semua job ditampilkan — job dengan paused:
-        true tampil STATUS = PAUSE (badge solid accent, baris redup
-        beraksen), bukan status run terakhirnya. Baris ringkasan di atas
-        tabel menunjukkan status sambungan (TERSAMBUNG / STALE), sync
-        terakhir, keadaan lock, dan hitungan job ok / gagal / pause.
       </p>
     ),
     services: (
@@ -697,18 +686,6 @@ function SectionGuide(props: {
         </p>
       </>
     ),
-    heartbeat: (
-      <p>
-        Pause / Resume di panel menulis field paused job itu langsung ke
-        jobs.json — wake membaca keadaan itu pada run berikutnya. Job yang
-        di-pause tampil dengan badge PAUSE solid dan baris redup beraksen.
-        Bila sync terakhir lebih dari 45 menit lalu, baris ringkasan
-        menandai STALE — cek ~/state/heartbeat/runs.log. Klik header kolom
-        untuk mengurutkan tabel; pencarian mencakup id / title / routine /
-        task / status / summary, dan kata "pause" menemukan job yang
-        di-pause.
-      </p>
-    ),
     services: (
       <p>
         Kontrol menjalankan systemctl di VM, kini dua kolom terpisah:
@@ -772,23 +749,18 @@ function SectionGuide(props: {
         <>
           <GuideH>PANEL</GuideH>
           <p>
-            Data diperbarui oleh HEARTBEAT platform tiap 30 menit —
-            HEARTBEAT memicu scan snapshot + menulis status run-nya ke
-            ~/state/heartbeat/jobs.json, sumber kebenaran tunggal state
-            job yang panel ini baca apa adanya. Tombol Refresh menjalankan
-            scan yang sama sekarang, langsung di host tanpa agent
-            (biasanya selesai dalam hitungan detik), untuk semua section
-            (SERVICE, HOOKS, CRON, PORT, SKILLS, MCP) dan membaca ulang
-            HEARTBEAT + KANBAN — data baru tampil begitu snapshot masuk.
-            Scan yang menggantung tanpa hasil otomatis dianggap gagal
-            setelah 3 menit (tidak menggantung selamanya), dan kontrol
-            service scope user menghidupkan kembali user manager (user@0)
-            lewat keeper bila sedang down · snapshot terakhir:{" "}
-            {fmtRefresh(props.refreshedAt)} · status HEARTBEAT terakhir:{" "}
-            {props.heartbeatSyncedAt
-              ? fmtRefresh(props.heartbeatSyncedAt)
-              : "belum tersambung"}
-            .
+            Data diperbarui oleh cron governance-sync tiap 30 menit —
+            cron menulis scan snapshot, dan tab HOOKS membaca snapshot
+            itu (bukan live state). Tombol Refresh menjalankan scan yang
+            sama sekarang, langsung di host tanpa agent (biasanya selesai
+            dalam hitungan detik), untuk semua section (SERVICE, HOOKS,
+            CRON, PORT, SKILLS, MCP) dan membaca ulang KANBAN — data baru
+            tampil begitu snapshot masuk. Scan yang menggantung tanpa
+            hasil otomatis dianggap gagal setelah 3 menit (tidak
+            menggantung selamanya), dan kontrol service scope user
+            menghidupkan kembali user manager (user@0) lewat keeper bila
+            sedang down · snapshot terakhir:{" "}
+            {fmtRefresh(props.refreshedAt)}.
           </p>
           <GuideH>{label}</GuideH>
           {infoBody[props.section]}
@@ -966,7 +938,6 @@ function Pager(props: {
 
 const SECTIONS: { id: SectionId; label: string; short: string }[] = [
   { id: "approvals", label: "KANBAN", short: "KB" },
-  { id: "heartbeat", label: "HEARTBEAT", short: "HB" },
   { id: "services", label: "SERVICE", short: "SV" },
   { id: "hooks", label: "HOOKS", short: "HK" },
   { id: "crons", label: "CRON", short: "CR" },
@@ -987,10 +958,6 @@ const SECTION_SEARCH: Record<
   { label: string; placeholder: string } | null
 > = {
   approvals: { label: "Cari item", placeholder: "cari item…" },
-  heartbeat: {
-    label: "Cari job heartbeat",
-    placeholder: "cari id / title / routine / task / status…",
-  },
   services: { label: "Cari service", placeholder: "cari unit / deskripsi…" },
   hooks: { label: "Cari hook", placeholder: "cari hook / script…" },
   crons: { label: "Cari cron", placeholder: "cari cron / jadwal / owner…" },
@@ -2739,7 +2706,7 @@ function EmptySnapshot({ what }: { what: string }) {
     >
       <p className="text-sm text-[var(--dim)]">
         Belum ada snapshot {what}. Data Governance diperbarui otomatis tiap
-        30 menit oleh heartbeat platform — snapshot berikutnya muncul di sini
+        30 menit oleh cron governance-sync — snapshot berikutnya muncul di sini
         tanpa perlu scan manual.
       </p>
     </div>
@@ -3714,338 +3681,6 @@ function McpSection({
   );
 }
 
-/* ---------------- Heartbeat ---------------- */
-
-type HeartbeatJob = NonNullable<State["heartbeat"]>["jobs"][number];
-
-/** lastStatus job diawali "ok …" / "succeeded" / "failed …". */
-function heartbeatStatusKind(lastStatus: string): "ok" | "failed" | "other" {
-  const v = lastStatus.trim().toLowerCase();
-  if (v.startsWith("ok") || v.startsWith("succeeded")) return "ok";
-  if (v.startsWith("failed") || v.startsWith("error")) return "failed";
-  return "other";
-}
-
-type HeartbeatKind = "ok" | "failed" | "pause" | "other";
-
-/** Job yang di-pause selalu berkind "pause" — chip PAUSE mengalahkan status run terakhir. */
-function heartbeatJobKind(j: HeartbeatJob): HeartbeatKind {
-  if (j.paused) return "pause";
-  return heartbeatStatusKind(j.lastStatus);
-}
-
-function HeartbeatStatusChip({ job }: { job: HeartbeatJob }) {
-  const kind = heartbeatJobKind(job);
-  // Job paused (paused: true): STATUS selalu "PAUSE" — badge SOLID berisi
-  // accent dengan teks gelap, bukan chip outline. Sengaja jauh lebih
-  // mencolok daripada chip OK/GAGAL job aktif supaya job paused tidak
-  // terbaca sebagai aktif; teks lastStatus TIDAK ditampilkan di STATUS.
-  if (kind === "pause") {
-    return (
-      <span
-        className="font-data inline-block px-2 py-1 text-[11px] font-bold tracking-widest"
-        style={{
-          borderRadius: 3,
-          background: "var(--accent)",
-          color: "#101014",
-        }}
-        role="status"
-        aria-label={`Status job ${job.id}: PAUSE`}
-        title="Job di-pause — tidak dijalankan sampai di-resume"
-      >
-        PAUSE
-      </span>
-    );
-  }
-  const color =
-    kind === "ok" ? "var(--go)" : kind === "failed" ? "var(--stop)" : "var(--dim)";
-  const label = kind === "ok" ? "OK" : kind === "failed" ? "GAGAL" : "—";
-  return (
-    <span
-      className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold tracking-wide"
-      style={{ borderRadius: 3, borderColor: color, color }}
-    >
-      {label}
-    </span>
-  );
-}
-
-function HeartbeatSection({
-  state,
-  tools,
-}: {
-  state: State;
-  tools: SectionTools;
-}) {
-  const queryClient = useQueryClient();
-  const { q, view } = tools;
-  const { sort, toggle: toggleSort } = useSortState();
-  const [pauseMsg, setPauseMsg] = useState("");
-  const setPaused = useMutation({
-    mutationFn: async (args: { id: string; paused: boolean }) =>
-      await api.setHeartbeatJobPaused(args),
-    onSuccess: (_res, vars) => {
-      setPauseMsg(
-        vars.paused
-          ? `Job ${vars.id} di-PAUSE.`
-          : `Job ${vars.id} di-resume (aktif lagi).`,
-      );
-      void queryClient.invalidateQueries({ queryKey: ["gov-state"] });
-    },
-    onError: (e) =>
-      setPauseMsg(
-        `Gagal mengubah status job: ${e instanceof Error ? e.message : String(e)}`,
-      ),
-  });
-  const hb = state.heartbeat;
-
-  if (!hb) {
-    return (
-      <div
-        className="border border-dashed border-[var(--border)] p-6 text-center"
-        style={{ borderRadius: "var(--radius)" }}
-      >
-        <p className="text-sm text-[var(--dim)]">
-          File state HEARTBEAT belum terbaca. Panel ini membaca daftar job
-          langsung dari ~/state/heartbeat/jobs.json — file itu sumber
-          kebenaran tunggal untuk state job; bila file belum ada atau belum
-          terbaca, panel tidak menampilkan daftar job apa pun.
-        </p>
-      </div>
-    );
-  }
-
-  const syncedMs = new Date(hb.syncedAt).getTime();
-  const stale =
-    Number.isNaN(syncedMs) || Date.now() - syncedMs > 45 * 60 * 1000;
-  const filtered = hb.jobs.filter(
-    (j) =>
-      !q ||
-      `${j.id} ${j.title} ${j.routine} ${j.task} ${j.lastStatus} ${j.summary} ${j.paused ? "pause paused" : ""}`
-        .toLowerCase()
-        .includes(q.toLowerCase()),
-  );
-  const rows = sortRows(filtered, sort, {
-    id: (j) => j.id,
-    title: (j) => j.title,
-    routine: (j) => j.routine,
-    task: (j) => j.task,
-    lastRun: (j) => j.lastRun,
-    status: (j) => heartbeatJobKind(j),
-  });
-  const pager = usePagedRows(rows, [q, sort ? `${sort.key}:${sort.dir}` : ""]);
-  const okCount = hb.jobs.filter((j) => heartbeatJobKind(j) === "ok").length;
-  const failedCount = hb.jobs.filter(
-    (j) => heartbeatJobKind(j) === "failed",
-  ).length;
-  const pausedCount = hb.jobs.filter((j) => j.paused).length;
-  const pauseBtn = (j: HeartbeatJob) => (
-    <button
-      type="button"
-      disabled={setPaused.isPending}
-      onClick={() => setPaused.mutate({ id: j.id, paused: !j.paused })}
-      aria-label={j.paused ? `Resume job ${j.id}` : `Pause job ${j.id}`}
-      className="border px-2.5 py-1.5 text-xs font-medium disabled:opacity-40"
-      style={{
-        borderRadius: "var(--radius)",
-        borderColor: j.paused ? "var(--go)" : "var(--accent)",
-        color: j.paused ? "var(--go)" : "var(--accent-ink)",
-      }}
-    >
-      {j.paused ? "Resume" : "Pause"}
-    </button>
-  );
-
-  return (
-    <div>
-      <p className="font-data text-xs text-[var(--dim)]">
-        <span style={{ color: stale ? "var(--stop)" : "var(--go)" }}>
-          {stale ? "STALE" : "TERSAMBUNG"}
-        </span>{" "}
-        · sync terakhir {fmtRefresh(hb.syncedAt)} · lock:{" "}
-        {hb.running
-          ? `sedang jalan${hb.runningSince ? ` sejak ${hb.runningSince}` : ""}`
-          : "idle"}{" "}
-        · {hb.jobs.length} job · {okCount} ok
-        {failedCount > 0 ? ` · ${failedCount} gagal` : ""}
-        {pausedCount > 0 && (
-          <span className="font-bold" style={{ color: "var(--accent-ink)" }}>
-            {" "}
-            · {pausedCount} PAUSE
-          </span>
-        )}
-      </p>
-      {pauseMsg && (
-        <p
-          className="mt-2 border border-[var(--info)] px-3 py-2 text-xs text-[var(--info)]"
-          style={{ borderRadius: "var(--radius)" }}
-          aria-live="polite"
-        >
-          {pauseMsg}
-        </p>
-      )}
-      {stale && (
-        <p
-          className="mt-2 border border-[var(--stop)] px-3 py-2 text-xs text-[var(--stop)]"
-          style={{ borderRadius: "var(--radius)" }}
-        >
-          Sync HEARTBEAT terakhir {fmtRefresh(hb.syncedAt)} — lebih dari 45
-          menit lalu. Cek ~/state/heartbeat/runs.log.
-        </p>
-      )}
-      {view === "table" ? (
-        <div className={tableScrollCls}>
-          <table className={tableCompactCls}>
-            <thead>
-              <tr className="border-b-2 border-[var(--border)]">
-                <SortTh label="ID" sortKey="id" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <SortTh label="TITLE" sortKey="title" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <SortTh label="ROUTINE" sortKey="routine" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <SortTh label="TASK" sortKey="task" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <SortTh label="LAST RUN" sortKey="lastRun" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <SortTh label="STATUS" sortKey="status" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <th className={thCompact}>SUMMARY</th>
-                <th className={thCompact}>ACTION</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pager.paged.map((j) => (
-                <tr
-                  key={j.id}
-                  className="border-b border-[var(--border)]"
-                  style={{
-                    background: j.paused ? "var(--surface2)" : undefined,
-                  }}
-                  aria-label={j.paused ? `Job ${j.id} — PAUSE` : undefined}
-                >
-                  <td
-                    className={`${tdCompact} font-data font-semibold`}
-                    style={
-                      j.paused
-                        ? {
-                            boxShadow: "inset 4px 0 0 var(--accent)",
-                            color: "var(--accent-ink)",
-                          }
-                        : undefined
-                    }
-                  >
-                    {j.id}
-                  </td>
-                  <td
-                    className={`${tdTrunc} max-w-56 font-semibold`}
-                    style={{ opacity: j.paused ? 0.65 : undefined }}
-                  >
-                    <TruncText text={j.title} label={`Title job ${j.id}`} lines={1} />
-                  </td>
-                  <td className={`${tdTrunc} max-w-44 font-data text-[var(--dim)]`}>
-                    <TruncText text={j.routine} label={`Routine job ${j.id}`} lines={1} mono />
-                  </td>
-                  <td
-                    className={`${tdTrunc} min-w-48 max-w-md`}
-                    style={{ opacity: j.paused ? 0.65 : undefined }}
-                  >
-                    <TruncText text={j.task} label={`Task job ${j.id}`} lines={2} />
-                  </td>
-                  <td
-                    className={`${tdCompact} font-data`}
-                    style={{ opacity: j.paused ? 0.65 : undefined }}
-                  >
-                    {j.lastRun ? fmtRefresh(j.lastRun) : "—"}
-                  </td>
-                  <td className={tdCompact}>
-                    <HeartbeatStatusChip job={j} />
-                  </td>
-                  <td
-                    className={`${tdTrunc} min-w-56 max-w-xl`}
-                    style={{ opacity: j.paused ? 0.65 : undefined }}
-                  >
-                    <TruncText text={j.summary} label={`Summary job ${j.id}`} lines={2} />
-                  </td>
-                  <td className={tdCompact}>{pauseBtn(j)}</td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-2 py-6 text-center text-sm text-[var(--dim)]">
-                    Tidak ada job yang cocok dengan pencarian.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className={boardGridCls}>
-          {pager.paged.map((j) => (
-            <div
-              key={j.id}
-              className={boardCardCls}
-              style={{
-                borderRadius: "var(--radius)",
-                ...(j.paused
-                  ? {
-                      background: "var(--surface2)",
-                      borderColor: "var(--accent)",
-                      borderStyle: "dashed",
-                      boxShadow: "inset 4px 0 0 var(--accent)",
-                    }
-                  : {}),
-              }}
-              aria-label={j.paused ? `Job ${j.id} — PAUSE` : undefined}
-            >
-              <div className="flex items-start gap-2">
-                <p
-                  className="min-w-0 flex-1 text-sm font-bold break-words"
-                  style={{ opacity: j.paused ? 0.65 : undefined }}
-                >
-                  {j.title || j.id}
-                </p>
-                <HeartbeatStatusChip job={j} />
-              </div>
-              <p className="font-data mt-1 text-[11px] text-[var(--dim)]">
-                {j.id} · {j.routine || "—"} · run terakhir:{" "}
-                {j.lastRun ? fmtRefresh(j.lastRun) : "—"}
-              </p>
-              {j.task && (
-                <p
-                  className="mt-2 text-xs break-words text-[var(--dim)]"
-                  style={{ opacity: j.paused ? 0.65 : undefined }}
-                >
-                  {j.task}
-                </p>
-              )}
-              <p
-                className="mt-2 text-xs break-words"
-                style={{ opacity: j.paused ? 0.65 : undefined }}
-              >
-                {j.summary || "—"}
-              </p>
-              <div className="mt-2">{pauseBtn(j)}</div>
-            </div>
-          ))}
-          {rows.length === 0 && (
-            <p className="text-sm text-[var(--dim)]">
-              Tidak ada job yang cocok dengan pencarian.
-            </p>
-          )}
-        </div>
-      )}
-      <Pager
-        total={pager.total}
-        page={pager.page}
-        totalPages={pager.totalPages}
-        rangeStart={pager.rangeStart}
-        rangeEnd={pager.rangeEnd}
-        hasPrev={pager.hasPrev}
-        hasNext={pager.hasNext}
-        onPrev={pager.goPrev}
-        onNext={pager.goNext}
-        onGoToPage={pager.goToPage}
-      />
-    </div>
-  );
-}
-
 /* ---------------- Shell ---------------- */
 
 export function App() {
@@ -4063,7 +3698,6 @@ export function App() {
     Record<SectionId, { q: string; view: ViewMode }>
   >({
     approvals: { q: "", view: "board" },
-    heartbeat: { q: "", view: "table" },
     services: { q: "", view: "table" },
     hooks: { q: "", view: "table" },
     crons: { q: "", view: "table" },
@@ -4190,7 +3824,7 @@ export function App() {
       setScanPhase("scanning");
       setScanMsg(
         res.alreadyRunning
-          ? "Scan sudah berjalan (dari Refresh/HEARTBEAT sebelumnya) — menunggu snapshotnya masuk; HEARTBEAT + KANBAN dibaca ulang bersamaan…"
+          ? "Scan sudah berjalan (dari Refresh sebelumnya) — menunggu snapshotnya masuk; KANBAN dibaca ulang bersamaan…"
           : res.message,
       );
       // Scan langsung selesai sebelum refreshData kembali — snapshot
@@ -4222,7 +3856,6 @@ export function App() {
     approvals: data
       ? data.approvals.filter((a) => !a.archived && !a.expired).length
       : null,
-    heartbeat: data?.heartbeat ? data.heartbeat.jobs.length : null,
     services: data ? data.services.length : null,
     hooks: data ? data.hooks.length : null,
     crons: data ? data.crons.length : null,
@@ -4318,10 +3951,7 @@ export function App() {
             meta={
               data ? (
                 <span className="font-data hidden text-[11px] text-[var(--dim)] sm:inline">
-                  snapshot: {fmtRefresh(data.refreshedAt)} · heartbeat:{" "}
-                  {data.heartbeat
-                    ? fmtRefresh(data.heartbeat.syncedAt)
-                    : "belum tersambung"}
+                  snapshot: {fmtRefresh(data.refreshedAt)}
                 </span>
               ) : null
             }
@@ -4331,7 +3961,6 @@ export function App() {
               section={section}
               kind={guide}
               refreshedAt={data?.refreshedAt ?? null}
-              heartbeatSyncedAt={data?.heartbeat?.syncedAt ?? null}
               onClose={() => setGuide(null)}
             />
           )}
@@ -4403,7 +4032,6 @@ export function App() {
               </p>
             )}
             {data && section === "approvals" && <ApprovalsSection state={data} tools={activeTools} />}
-            {data && section === "heartbeat" && <HeartbeatSection state={data} tools={activeTools} />}
             {data && section === "services" && <ServicesSection state={data} tools={activeTools} />}
             {data && section === "hooks" && <HooksSection state={data} tools={activeTools} />}
             {data && section === "crons" && <CronSection state={data} tools={activeTools} />}
@@ -4411,6 +4039,9 @@ export function App() {
             {data && section === "skills" && <SkillsSection state={data} tools={activeTools} />}
             {data && section === "mcp" && <McpSection state={data} tools={activeTools} />}
           </div>
+          <footer className="mt-6 border-t border-[var(--border)] pt-3 text-center text-[11px] text-[var(--dim)]">
+            governance v{GOV_VERSION}
+          </footer>
       </main>
     </div>
   );

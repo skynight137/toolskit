@@ -271,6 +271,7 @@ source "$_COMMON_DIR/bin.sh"      # symlink_bins
 source "$_COMMON_DIR/rc.sh"       # record_tool_path_dirs / wire_tool (node lane)
 source "$_COMMON_DIR/root.sh"     # install manifest (manifest_sweep, used by clean)
 source "$_COMMON_DIR/cleanup.sh"  # per-tool cleanup (--clean)
+source "$_COMMON_DIR/tailscale-relogin.sh"  # install_tailscale_relogin (muse + ibox)
 source "$_TOOLS_DIR/node.sh"      # install_node (fallback when no system node)
 source "$_TOOLS_DIR/uv.sh"        # install_uv
 source "$_TOOLS_DIR/7z.sh"        # install_7z
@@ -922,6 +923,15 @@ phase_ts_connect() {
   backend="$(tailscale status --json 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("BackendState",""))' 2>/dev/null || echo "")"
   if [[ "$backend" == "Running" ]]; then
     ok "already on the tailnet: $(tailscale ip -4 2>/dev/null | head -1)"
+    # Already online — still (re)install the relogin timer so a later
+    # logout self-heals. Needs the key; without it the timer cannot
+    # be installed (warn only, the node itself is fine).
+    if [[ -n "${TS_AUTHKEY:-}" ]]; then
+      install_tailscale_relogin "$HOME/.local/bin" "$HOME/.config" "root" \
+        "tailscale" "" "$TS_HOSTNAME" "$SERVICE_USER" "" \
+        "$([ $TS_SSH -eq 1 ] && echo true || echo false)" \
+        || warn "tailscale-relogin install failed — Logged-out will need a manual --ts-connect"
+    fi
     return 0
   fi
   [[ -n "${TS_AUTHKEY:-}" ]] || die "tailnet state is $backend and TS_AUTHKEY is empty — export it (drawer: TS_AUTHKEY_IBOX_NO_EPHER) and re-run"
@@ -937,6 +947,15 @@ phase_ts_connect() {
     $SUDO tailscale set --ssh || warn "tailscale set --ssh failed"
     ok "Tailscale SSH enabled"
   fi
+  # Relogin timer (toolkit standard): the unit restarts a crashed
+  # daemon but cannot re-login a Logged-out node — the timer does
+  # that (every 2 min). The key lives in the 600 env file, never in
+  # the unit or the log. On ibox the service runs as root (the system
+  # daemon's socket is root-owned); the up re-asserts --operator.
+  install_tailscale_relogin "$HOME/.local/bin" "$HOME/.config" "root" \
+    "tailscale" "" "$TS_HOSTNAME" "$SERVICE_USER" "" \
+    "$([ $TS_SSH -eq 1 ] && echo true || echo false)" \
+    || warn "tailscale-relogin install failed — Logged-out will need a manual --ts-connect"
 }
 
 phase_verify() {

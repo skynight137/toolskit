@@ -25,31 +25,12 @@ hand — change the repo copy, then run the installer.
 
 ## The hooks
 
-### toolkit-tailscale-watch
+### toolkit-tailscale-watch — REMOVED 2026-12-08
 
-Runs its six inlined health probes every 90 seconds (script timeout
-600s) and stays silent while the stack is healthy. When any probe
-prints a `FAIL` line it wakes an agent (at most once per 15-minute
-cooldown while continuously down) whose job is to restore the stack.
-The probes are inlined in the hook itself (they used to call
-`~/workspace/tests/stack-health.sh`, which lives only on muse-hop) so
-the hook is self-contained on any muse VM.
-
-The stack it guards is the muse-hop connect stack built by this repo:
-
-```sh
-bash install.sh --machine muse --user runner --tailscale --connect
-```
-
-The restore itself runs that same `install.sh` — it lives in this repo,
-and the hook's wake prompt (in the definition) tells the woken agent to
-run it, then re-run `stack-health.sh` to confirm the heal.
-
-`setup --tailscale` distributes this watcher itself (a step in
-`install_tailscale()` in tools/tailscale.sh) — the same way
-`setup --podman` distributes the podman watcher. Running
-`platform/muse/hooks/install.sh tailscale` by hand does the same sync
-for a single hook.
+Deleted by user decision: the tailscaled systemd unit supervises
+the daemon now, and the relogin timer covers Logged-out — the hook
+is gone (definition + script archived via manage.sh, removed from
+this repo and from hooks/install.sh). Do not re-add it.
 
 ### toolkit-podman-watch
 
@@ -67,7 +48,6 @@ That installer (tools/podman.sh) installs static Podman,
 writes containers.conf, installs the keeper to `$XDG_BIN_HOME`
 (persistent), registers the timer, **and installs this hook itself**
 (step 5 of `install_podman()`) — so `setup --podman` distributes the
-watcher, the same way `setup --tailscale` distributes the tailscale
 watcher. Static-only design: Podman is NOT on PATH and apt Podman is
 intentionally not reinstalled, so the hook checks the static binary
 directly, never `command -v podman`.

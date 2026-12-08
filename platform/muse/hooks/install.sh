@@ -8,11 +8,16 @@
 # the versioned copies (platform/muse/hooks/).
 #
 # Usage (from the repo root, after clone or after a VM migration):
-#   bash platform/muse/hooks/install.sh [tailscale|podman|all]
+#   bash platform/muse/hooks/install.sh [podman|all]
 # No argument installs all hooks. A single target installs only that
 # hook. Idempotent: safe to re-run. A live copy that differs from the
 # repo version is overwritten with the repo version and the overwrite
 # is logged.
+#
+# The tailscale watcher (toolkit-tailscale-watch) was REMOVED
+# 2026-12-08 (user decision: the tailscaled systemd unit supervises
+# the daemon now, and the relogin timer covers Logged-out) — do not
+# re-add a tailscale target here.
 #
 # Verification after copying: script exists + executable, definition
 # parses as JSON, and the installed script is dry-run once
@@ -30,8 +35,8 @@ die() { log ERROR "$*"; exit 1; }
 
 TARGET="${1:-all}"
 case "$TARGET" in
-  tailscale|podman|all) ;;
-  *) die "usage: $0 [tailscale|podman|all] (got '$TARGET')" ;;
+  podman|all) ;;
+  *) die "usage: $0 [podman|all] (got '$TARGET')" ;;
 esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -84,10 +89,8 @@ install_hook() {
 }
 
 case "$TARGET" in
-  tailscale) install_hook toolkit-tailscale-watch ;;
   podman)    install_hook toolkit-podman-watch ;;
   all)
-    install_hook toolkit-tailscale-watch
     install_hook toolkit-podman-watch
     ;;
 esac

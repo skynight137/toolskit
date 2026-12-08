@@ -232,6 +232,7 @@ source "$_COMMON_DIR/rc.sh"  # writers only under muse (replit writers early-ret
 source "$_COMMON_DIR/fix.sh"  # _parse_shell_init (the doctor's hermes shell_init check needs it; repl sources it too)
 source "$_COMMON_DIR/root.sh"  # install manifest (manifest_sweep, used by clean)
 source "$_COMMON_DIR/cleanup.sh"  # per-tool cleanup (--clean)
+source "$_COMMON_DIR/tailscale-relogin.sh"  # install_tailscale_relogin (muse + ibox)
 source "$_COMMON_DIR/doctor.sh"
 source "$_TOOLS_DIR/uv.sh"
 source "$_TOOLS_DIR/node.sh"
@@ -690,6 +691,16 @@ start_tailscale() {
   fi
   "${runas[@]}" "${TSENV[@]}" $tsctl status 2>&1 | head -3 || true
   "${runas[@]}" "${TSENV[@]}" $tsctl ip -4 2>/dev/null || true
+  # Relogin timer (toolkit standard): the unit restarts a crashed
+  # daemon but cannot re-login a Logged-out node — the timer does
+  # that (every 2 min). Installed only when an authkey is available;
+  # the key lives in the 600 env file, never in the unit or the log.
+  if [[ -n "${TS_AUTHKEY:-}" ]]; then
+    install_tailscale_relogin "$HOME/.local/bin" "$HOME/.config" "$SSH_USER" \
+      "$BINDIR/tailscale" "$sock" "${TS_HOSTNAME:-}" "" "false" \
+      "$([ "${TS_SSH:-false}" == true ] && echo true || echo false)" \
+      || warn "tailscale-relogin install failed — Logged-out will need a manual --connect"
+  fi
 }
 
 run_loop() {

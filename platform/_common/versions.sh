@@ -94,6 +94,7 @@ CAMOFOX_VERSION="1.19.0"
 
 # AI agent
 HERMES_INSTALL_URL="https://hermes-agent.nousresearch.com/install.sh"
+HERMES_REPO_URL="https://github.com/NousResearch/hermes-agent.git"
 
 # podman: static bundle (mgoltzsche/podman-static), pinned release.
 # The lane (tools/podman.sh) verifies the tarball against

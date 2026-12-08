@@ -68,7 +68,7 @@ Options:
                         Playwright, tools/tour-venv.sh) under \$TOUR_HOME
                         (\$XDG_CONFIG_HOME/tour). Playwright is the tour's
                         own runtime, not any browser's — the tour and its
-                        engines (moli, patchright, cloakbrowser) run from
+                        engine (moli) run from
                         it. Part of --all.
   -t,  --tor                Install Tor browser (expert bundle $TOR_BROWSER_VERSION,
                         tor $TOR_VERSION, SHA256-verified) + the headless

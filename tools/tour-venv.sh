@@ -4,8 +4,7 @@
 #
 # WHY its own module: Playwright is its own thing, not any browser's.
 # The tour (scripts/tour.py) drives its engines over CDP with the
-# Playwright client library, and several engines need it (moli,
-# patchright, cloakbrowser). It used to be created by the lightpanda
+# Playwright client library, and several engines need it (moli). It used to be created by the lightpanda
 # lane ($LIGHTPANDA_HOME/venv) because lightpanda was the default
 # engine — so the venv was made by one browser and used by another.
 # That was the design flaw: the venv is the tour's runtime, so it

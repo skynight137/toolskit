@@ -10,7 +10,7 @@ differ per VM kind — the XDG base the engine homes resolve under, the
 default cookie-jar location, the default log dir — while every
 explicit env var still wins over a machine default.
 
-ONE tour program, engine chosen by flag: `--browser camofox|moli|patchright|cloakbrowser`
+ONE tour program, engine chosen by flag: `--browser camofox|moli`
 (env TOUR_BROWSER fallback, no default — the engine must be named).
 It supersedes lp-tour.py
 (the Lightpanda-only tour; the Lightpanda engine was removed
@@ -107,7 +107,7 @@ source of every var is logged at startup, name + source only):
   TOUR_LINKS          required: comma/whitespace-separated project URLs
                       (fallback: LP_LINKS — the lp-tour-era name, kept
                       for one release so captain .env files work as-is)
-  TOUR_BROWSER        camofox|moli|patchright|cloakbrowser (fallback for --browser)
+  TOUR_BROWSER        camofox|moli (fallback for --browser)
   TOUR_MACHINE        muse|repl (fallback for --machine; default
                       auto-detect: REPL_HOME set → repl, else muse —
                       the same rule install.sh uses. Like TOUR_BROWSER
@@ -138,10 +138,6 @@ source of every var is logged at startup, name + source only):
                       the launcher and the tour in parallel; the
                       --check probe stays one-shot)    (default 180)
   CAMOFOX_BASE_URL    camofox: server URL (default http://127.0.0.1:9377)
-  TOUR_PW_HEADLESS    patchright/cloakbrowser: headless launch
-                      (default true)
-  TOUR_CLOAK_HUMANIZE cloakbrowser: behavioural humanize layer
-                      (default off)
   MOLI_CDP_URL        moli: `moli serve` CDP endpoint
                       (default http://127.0.0.1:9222)
   TOUR_MOLI_AUTOSTART moli: 1 = the tour spawns `moli serve` itself
@@ -155,8 +151,7 @@ source of every var is logged at startup, name + source only):
 Run via tour.sh (it assembles LD_LIBRARY_PATH on nix boxes + the
 venv python, and passes --browser/--machine straight through).
 `tour.py --check` resolves and prints the config, probes the engine
-(binary + jar for moli/patchright/cloakbrowser, server health + jar
-for camofox), and
+(binary + jar for moli, server health + jar for camofox), and
 exits without opening anything.
 """
 import asyncio, json, os, shutil, signal, socket, subprocess, sys, time, urllib.error, urllib.request
@@ -204,7 +199,7 @@ def _cli_browser(argv):
 BROWSER = (_cli_browser(sys.argv[1:])
            or os.environ.get("TOUR_BROWSER") or "").strip().lower()
 if not BROWSER:
-    print("tour: no browser engine — pass --browser camofox|moli|patchright|cloakbrowser or set TOUR_BROWSER", file=sys.stderr)
+    print("tour: no browser engine — pass --browser camofox|moli or set TOUR_BROWSER", file=sys.stderr)
     raise SystemExit(2)
 _COLOUR_FLAG = "--colour" in sys.argv or "--color" in sys.argv
 
@@ -249,8 +244,6 @@ elif MACHINE == "repl":
 else:
     _XDG = os.path.expanduser("~/.config")
 _CF_CONFIG_HOME = os.path.join(_XDG, "camofox")
-_PW_HOME = os.path.join(_XDG, "patchright")
-_CLOAK_HOME = os.path.join(_XDG, "cloakbrowser")
 _MOLI_HOME = os.path.join(_XDG, "moli")
 
 
@@ -563,8 +556,7 @@ class _PwEngine(_Engine):
 
     def config_line(self):
         return (f"config: resolved: {self.KEY} "
-                f"profile={self.profile_dir()} jar={JAR} "
-                f"headless={PW_HEADLESS}")
+                f"profile={self.profile_dir()} jar={JAR}")
 
     def check(self):
         rc = 0
@@ -616,18 +608,6 @@ class _PwEngine(_Engine):
 
     def teardown(self):
         pw_kill_session()
-
-
-class _PatchrightEngine(_PwEngine):
-    KEY = "patchright"
-    HOME = _PW_HOME
-    LAUNCH = "_pw_launch_patchright"
-
-
-class _CloakEngine(_PwEngine):
-    KEY = "cloakbrowser"
-    HOME = _CLOAK_HOME
-    LAUNCH = "_pw_launch_cloak"
 
 
 class _MoliEngine(_PwEngine):
@@ -711,8 +691,6 @@ class _MoliEngine(_PwEngine):
 
 ENGINES = {
     "camofox": _CamofoxEngine(),
-    "patchright": _PatchrightEngine(),
-    "cloakbrowser": _CloakEngine(),
     "moli": _MoliEngine(),
 }
 # The resolved adapter for this run. There is no default engine
@@ -720,7 +698,7 @@ ENGINES = {
 # anything runs, instead of silently falling back.
 ENGINE = ENGINES.get(BROWSER)
 if ENGINE is None:
-    print(f"tour: unknown browser engine {BROWSER!r} — pass --browser camofox|moli|patchright|cloakbrowser or set TOUR_BROWSER", file=sys.stderr)
+    print(f"tour: unknown browser engine {BROWSER!r} — pass --browser camofox|moli or set TOUR_BROWSER", file=sys.stderr)
     raise SystemExit(2)
 _CFG_ENGINE = ENGINE
 
@@ -829,12 +807,6 @@ CF_API_KEY = cfg("CAMOFOX_API_KEY", "") or None
 # launch-camofox and the tour in parallel, so the server is routinely
 # still starting when the tour first probes it.
 CF_WAIT = cfg_int("TOUR_CAMOFOX_WAIT_S", 180)
-
-# Local Playwright engines (patchright / cloakbrowser): one shared
-# headless knob; cloak's behavioural layer is opt-in (a tour only
-# opens pages — humanize matters when a flow types/clicks through).
-PW_HEADLESS = cfg("TOUR_PW_HEADLESS", "true") in ("1", "true", "yes")
-CLOAK_HUMANIZE = cfg("TOUR_CLOAK_HUMANIZE", "") in ("1", "true", "yes")
 
 # Moli engine: a CDP server (`moli serve`) driven through
 # Playwright's connect_over_cdp, like the local engines — but the
@@ -1100,19 +1072,14 @@ async def lp_dismiss_popups(page, name):
     return dismissed
 
 
-# ══ local Playwright engines (patchright / cloakbrowser) ═══════════
-# A real local Chromium driven through Playwright — ONE persistent
-# browser + context per tour process, created lazily at the first
-# stop and reused by every stop and round: the camofox lesson
-# applied to a local browser (a cold session pays the full CF price
-# at stop 1; a warm one reuses its clearance). Cross-restart
-# continuity is the jar's job — TOUR_JAR_WRITEBACK merges the live
-# context's cookies back after every SHELL stop. The engines differ
-# only in the launcher:
-# patchright = Playwright's own Chromium with the driver's CDP
-# leaks patched; cloakbrowser = a Chromium build with source-level
-# fingerprint patches behind a Playwright-shaped async API. Both
-# launch a persistent context on the engine's profile dir.
+# ══ local Playwright engine (moli) ═══════════════════════════════
+# Moli is driven through Playwright over CDP (`moli serve`) — ONE
+# session per tour process, created lazily at the first stop and
+# reused by every stop and round: the camofox lesson applied to a
+# local engine (a cold session pays the full CF price at stop 1; a
+# warm one reuses its clearance). Cross-restart continuity is the
+# jar's job — TOUR_JAR_WRITEBACK merges the live context's cookies
+# back after every SHELL stop.
 
 
 class _PwSession:
@@ -1176,40 +1143,6 @@ def _pw_browser_env(engine):
     return {"LD_LIBRARY_PATH": dirs + (":" + cur if cur else "")}
 
 
-async def _pw_launch_patchright(engine):
-    from patchright.async_api import async_playwright
-    pw = await async_playwright().start()
-    kw = {"headless": PW_HEADLESS}
-    env = _pw_browser_env(engine)
-    if env is not None:
-        kw["env"] = env
-    ctx = await pw.chromium.launch_persistent_context(
-        engine.profile_dir(), **kw)
-    return pw, ctx
-
-
-async def _pw_launch_cloak(engine):
-    import cloakbrowser as cloak
-    fn = getattr(cloak, "launch_persistent_context_async", None)
-    if fn is None:
-        raise RuntimeError(
-            "cloakbrowser exposes no launch_persistent_context_async "
-            "in this version — the adapter needs its async API")
-    # Pass optional kwargs only when this build's signature
-    # accepts them — the package's API surface moves between
-    # versions.
-    import inspect
-    params = inspect.signature(fn).parameters
-    kw = {"headless": PW_HEADLESS}
-    if "humanize" in params:
-        kw["humanize"] = CLOAK_HUMANIZE
-    env = _pw_browser_env(engine)
-    if env is not None and "env" in params:
-        kw["env"] = env
-    ctx = await fn(engine.profile_dir(), **kw)
-    return None, ctx
-
-
 MOLI_SERVER_PROC = None  # the `moli serve` process THIS tour spawned
 
 
@@ -1227,8 +1160,8 @@ async def _pw_launch_moli(engine):
     (`moli serve`). The server IS the browser — a from-scratch Rust
     engine whose cookies/storage persist in its own SQLite
     partitions across restarts. When the endpoint is down and
-    autostart is on, the tour spawns the server itself (the
-    patchright/cloak shape: the tour owns its browser process);
+    autostart is on, the tour spawns the server itself (the tour
+    owns its browser process);
     with TOUR_MOLI_AUTOSTART=0 a resident launcher owns it and a
     down endpoint fails the session launch, camofox-style."""
     global MOLI_SERVER_PROC
@@ -1316,7 +1249,7 @@ def pw_kill_session():
 
 
 async def run_stop_pw(idx, url, sess):
-    """One local-Playwright tour stop (patchright / cloakbrowser) —
+    """One moli tour stop —
     the tour's poll/dismiss/dwell discipline, on a fresh
     page of the process-wide persistent context.
     Returns (verdict, time_to_shell_s, rss_peak_mb, popups_dismissed)."""

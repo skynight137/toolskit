@@ -31,16 +31,16 @@ if [ -d /nix/store ]; then
   [ -n "$LIB" ] && export LD_LIBRARY_PATH="$(dirname "$LIB")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
-# Local Playwright engines (patchright / cloakbrowser): their
-# Chromium loads only under a matched nix ld.so/glibc pair plus a
-# closure of store lib dirs — but that closure must reach the
-# BROWSER PROCESS ONLY, never this process tree: the Playwright
-# driver is a foreign-interp Node binary, and the nix glibc in a
-# shared LD_LIBRARY_PATH kills it with the same GLIBC_PRIVATE
-# error (the generate-closure.sh regression, re-proven on repl-30
-# 2026-11-07). tour.py therefore reads <engine home>/closure.txt
-# itself and passes it via Playwright's per-launch env. Nothing
-# for this shell to do.
+# Local Playwright engine (moli): its browser IS the `moli serve`
+# process the tour spawns (or connects to, when a resident launcher
+# owns it) — so no per-launch closure plumbing lives in this shell:
+# tour.py reads <engine home>/closure.txt itself for the session log.
+# The one thing this shell must NOT do is put a closure in the shared
+# LD_LIBRARY_PATH — the Playwright driver is a foreign-interp Node
+# binary, and the nix glibc in a shared LD_LIBRARY_PATH kills it
+# with the same GLIBC_PRIVATE error (the generate-closure.sh
+# regression, re-proven on repl-30 2026-11-07). Nothing for this
+# shell to do beyond the gcc libstdc++ path above.
 
 if [ -x "$TOUR_HOME/venv/bin/python" ]; then
   PY="$TOUR_HOME/venv/bin/python"

@@ -70,7 +70,13 @@ SCRIPT_EOF
 
   local user_line=""
   [[ "$svc_user" != "root" && -n "$svc_user" ]] && user_line="User=$svc_user"
-  cat >/etc/systemd/system/tailscale-relogin.service <<EOF
+  # The unit files live in /etc and systemctl needs privilege — on muse
+  # the installer runs as root so ${SUDO:-} is empty, on ibox it runs
+  # as `user` and SUDO is `sudo -n` (profile-ibox.sh:297). Writing them
+  # bare fails Permission denied on ibox (rerun 2026-12-08) — route
+  # both the writes (via tee) and the systemctl calls through SUDO.
+  # The script + env file above stay unprivileged (they live in $HOME).
+  cat <<EOF | ${SUDO:-} tee /etc/systemd/system/tailscale-relogin.service >/dev/null
 [Unit]
 Description=Tailscale relogin (re-login when Logged out)
 After=tailscaled.service
@@ -85,7 +91,7 @@ ExecStart=$script_path
 [Install]
 WantedBy=multi-user.target
 EOF
-  cat >/etc/systemd/system/tailscale-relogin.timer <<EOF
+  cat <<EOF | ${SUDO:-} tee /etc/systemd/system/tailscale-relogin.timer >/dev/null
 [Unit]
 Description=Check Tailscale login every 2 minutes
 
@@ -102,12 +108,12 @@ Unit=tailscale-relogin.service
 [Install]
 WantedBy=timers.target
 EOF
-  systemctl daemon-reload
-  systemctl enable --now tailscale-relogin.timer >/dev/null 2>&1 \
+  ${SUDO:-} systemctl daemon-reload
+  ${SUDO:-} systemctl enable --now tailscale-relogin.timer >/dev/null 2>&1 \
     || { warn "tailscale-relogin.timer could not be enabled"; return 1; }
   # Run the check once now: it proves the script works AND sets the
   # OnUnitActiveSec anchor (a timer that never ran has no anchor).
-  systemctl start tailscale-relogin.service >/dev/null 2>&1 \
+  ${SUDO:-} systemctl start tailscale-relogin.service >/dev/null 2>&1 \
     || warn "tailscale-relogin first check failed — timer is armed but the check needs a look"
   ok "tailscale-relogin timer enabled (2 min checks; service timer-triggered only)"
 }

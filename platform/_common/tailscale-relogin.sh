@@ -90,6 +90,11 @@ EOF
 Description=Check Tailscale login every 2 minutes
 
 [Timer]
+# OnBootSec arms the timer after a boot/redeploy. OnUnitActiveSec alone
+# has NO anchor until the service has run once, so a freshly installed
+# timer with only OnUnitActiveSec never fires (NEXT "-", zero runs —
+# caught by governance-sync 2026-12-08 after the 15:18 redeploy).
+OnBootSec=2min
 OnUnitActiveSec=2min
 Persistent=true
 Unit=tailscale-relogin.service
@@ -100,5 +105,9 @@ EOF
   systemctl daemon-reload
   systemctl enable --now tailscale-relogin.timer >/dev/null 2>&1 \
     || { warn "tailscale-relogin.timer could not be enabled"; return 1; }
+  # Run the check once now: it proves the script works AND sets the
+  # OnUnitActiveSec anchor (a timer that never ran has no anchor).
+  systemctl start tailscale-relogin.service >/dev/null 2>&1 \
+    || warn "tailscale-relogin first check failed — timer is armed but the check needs a look"
   ok "tailscale-relogin timer enabled (2 min checks; service timer-triggered only)"
 }

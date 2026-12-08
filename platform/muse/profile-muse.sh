@@ -572,14 +572,18 @@ start_sshd() {
 # with no User= directive, and Xi chose that over the kit's old
 # runner default). The CLI runs as root too (no runuser wrapper —
 # the daemon's socket is root-owned). /etc is wiped on redeploy, so
-# --connect (re)installs the unit every run; that is what makes the
-# unit survive redeploys. NOTE: regenerating the unit does NOT restart
-# an already-running daemon — a User= change needs an explicit
-# `systemctl restart tailscaled.service` to take effect.
-# The old unshare --bind of TSDIR/hosts is gone: the fresh-VM unit
-# and the muse-hop switch both proved the daemon works without it.
+# User unit (muse-kon style, 2026-12-08): the daemon runs under root's
+# user manager (user@0) from the persistent ~/.config/systemd/user/
+# path, so it survives redeploys and the keeper restores it with the
+# other user units — no /etc unit, no keeper step, no master copy.
+# A user unit has no User= line (it runs as the manager's user = root).
+# --connect (re)installs the unit every run. NOTE: regenerating the unit
+# does NOT restart an already-running daemon — a change needs an explicit
+# `systemctl --user restart tailscaled.service` to take effect.
 install_tailscaled_unit() {
-  cat > /etc/systemd/system/tailscaled.service <<EOF
+  local unit_dir="$HOME/.config/systemd/user"
+  mkdir -p "$unit_dir" "$unit_dir/default.target.wants"
+  cat > "$unit_dir/tailscaled.service" <<EOF
 [Unit]
 Description=Tailscale daemon (muse node, userspace networking)
 After=network-online.target
@@ -587,7 +591,6 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
 UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy
 ExecStartPre=/bin/rm -f $sock
 ExecStart=$BINDIR/tailscaled --tun=userspace-networking --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 --state=$TSDIR/tailscaled.state --statedir=$TSDIR --socket=$sock
@@ -595,15 +598,21 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 EOF
-  systemctl daemon-reload
-  systemctl enable tailscaled.service >/dev/null 2>&1 || true
-  # Persistent master for the keeper: /etc is wiped on redeploy, so the
-  # user-manager-keeper restores the unit from this copy (no --connect
-  # needed — the daemon reads the persisted state and is logged in).
-  mkdir -p "${HOME}/.local/share/tailscale/restore"
-  cp /etc/systemd/system/tailscaled.service "${HOME}/.local/share/tailscale/restore/tailscaled.service"
+  # Enable via symlink (no manager needed); the keeper + user@0 start
+  # it on boot/redeploy even if the manager is not up yet.
+  ln -sfn "$unit_dir/tailscaled.service" "$unit_dir/default.target.wants/tailscaled.service"
+  # Best-effort start now: ensure user@0 is up, then reload + start.
+  # If the manager is not up yet the keeper picks the unit up (it is
+  # already enabled); --connect must not fail on this.
+  export XDG_RUNTIME_DIR=/run/user/0
+  systemctl start user@0.service 2>/dev/null || true
+  for _ in 1 2 3 4 5; do [ -S /run/user/0/bus ] && break; sleep 1; done
+  if [ -S /run/user/0/bus ]; then
+    systemctl --user daemon-reload 2>/dev/null || true
+    systemctl --user start tailscaled.service 2>/dev/null || true
+  fi
 }
 
 start_tailscale() {
@@ -668,7 +677,7 @@ start_tailscale() {
     # Daemon supervision is the unit's job now (see
     # install_tailscaled_unit above); the hook no longer restarts it.
     install_tailscaled_unit
-    systemctl start tailscaled.service
+    systemctl --user start tailscaled.service
     for _ in $(seq 1 12); do [[ -S "$sock" ]] && break; sleep 1; done
   fi
   [[ -S "$sock" ]] || { echo "tailscaled socket not ready — see $LOGDIR/tailscaled.log"; return 1; }
@@ -705,7 +714,7 @@ start_tailscale() {
   if [[ -n "${TS_AUTHKEY:-}" ]]; then
     install_tailscale_relogin "$HOME/.local/bin" "$HOME/.config" "root" \
       "$BINDIR/tailscale" "$sock" "${TS_HOSTNAME:-}" "" "false" \
-      "$([ "${TS_SSH:-false}" == true ] && echo true || echo false)" \
+      "$([ "${TS_SSH:-false}" == true ] && echo true || echo false)" "user" \
       || warn "tailscale-relogin install failed — Logged-out will need a manual --connect"
   fi
 }

@@ -567,10 +567,15 @@ start_sshd() {
 # Write the tailscaled system unit (idempotent) and enable it, so the
 # daemon is supervised by systemd instead of the hook (user decision
 # 2026-12-08: unit instead of hooks; proven on the fresh VM and on
-# muse-hop — kill -> restart in ~6 s, same IP). Runs as the service
-# user (SSH_USER) with proxy env stripped, same args as the old
-# runuser launch. /etc is wiped on redeploy, so --connect (re)installs
-# the unit every run; that is what makes the unit survive redeploys.
+# muse-hop — kill -> restart in ~6 s, same IP). Runs as ROOT (toolkit
+# default, Xi 2026-12-08 — the fresh VM's unit ran as root via user@0
+# with no User= directive, and Xi chose that over the kit's old
+# runner default). The CLI runs as root too (no runuser wrapper —
+# the daemon's socket is root-owned). /etc is wiped on redeploy, so
+# --connect (re)installs the unit every run; that is what makes the
+# unit survive redeploys. NOTE: regenerating the unit does NOT restart
+# an already-running daemon — a User= change needs an explicit
+# `systemctl restart tailscaled.service` to take effect.
 # The old unshare --bind of TSDIR/hosts is gone: the fresh-VM unit
 # and the muse-hop switch both proved the daemon works without it.
 install_tailscaled_unit() {
@@ -582,8 +587,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=$SSH_USER
-Group=$SSH_USER
+User=root
 UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy
 ExecStartPre=/bin/rm -f $sock
 ExecStart=$BINDIR/tailscaled --tun=userspace-networking --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 --state=$TSDIR/tailscaled.state --statedir=$TSDIR --socket=$sock
@@ -601,7 +605,10 @@ start_tailscale() {
   # Userspace tailscale node for a Muse VM. The daemon is supervised
   # by a systemd system unit now (user decision 2026-12-08: unit
   # instead of the hook; proven on the fresh VM and muse-hop — kill
-  # -> restart in ~6 s, same IP). Two sandbox fixes remain: 1. daemon
+  # -> restart in ~6 s, same IP). The daemon runs as ROOT (toolkit
+  # default, Xi 2026-12-08), and the tailscale CLI below runs as root
+  # too — no runuser wrapper, the daemon's socket is root-owned.
+  # Two sandbox fixes remain: 1. daemon
   # runs with the *_PROXY env scrubbed (proxied control fetches get
   # reset by the gateway; direct dials to real IPs succeed);
   # 2. listeners on 127.0.0.1, never "localhost". The old unshare
@@ -612,11 +619,6 @@ start_tailscale() {
   local sock="$TSDIR/tailscaled.sock"
   local tsctl="$BINDIR/tailscale --socket=$sock"
   local TSENV=(env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy -u NO_PROXY -u no_proxy)
-  local runas=() daemon_runas=""
-  if [[ "$SSH_USER" != root ]]; then
-    runas=(runuser -u "$SSH_USER" --)
-    daemon_runas="runuser -u $SSH_USER -- "
-  fi
   mkdir -p "$WS/.local" "$WS/.local/share"
   chmod o+x "$HOME" "$WS" "$WS/.local" "$WS/.local/share"
   # The daemon (service user) must traverse every ancestor of the
@@ -651,8 +653,8 @@ start_tailscale() {
   [[ -n "$IP" ]] || IP="192.200.0.102"
   cp /etc/hosts "$TSDIR/hosts"
   printf '%s controlplane.tailscale.com\n%s login.tailscale.com\n' "$IP" "$IP" >> "$TSDIR/hosts"
-  if ! "${runas[@]}" "${TSENV[@]}" $tsctl status >/dev/null 2>&1 \
-     && ! "${runas[@]}" "${TSENV[@]}" $tsctl status 2>&1 | grep -q "Logged out"; then
+  if ! "${TSENV[@]}" $tsctl status >/dev/null 2>&1 \
+     && ! "${TSENV[@]}" $tsctl status 2>&1 | grep -q "Logged out"; then
     local p
     for p in $(pgrep tailscaled 2>/dev/null); do
       tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -qF "$TSDIR/" && kill "$p" || true
@@ -669,14 +671,14 @@ start_tailscale() {
   # health block can hide a "Logged out." first line and skip the connect.
   local STATE=""
   for _ in $(seq 1 15); do
-    STATE="$("${runas[@]}" "${TSENV[@]}" $tsctl status 2>&1 | head -1 || true)"
+    STATE="$("${TSENV[@]}" $tsctl status 2>&1 | head -1 || true)"
     [[ "$STATE" != "# Health check:" ]] && break
     sleep 1
   done
   echo "status: $STATE"
   if [[ "$STATE" == "Logged out." ]]; then
     if [[ -n "${TS_AUTHKEY:-}" ]]; then
-      "${runas[@]}" "${TSENV[@]}" $tsctl up \
+      "${TSENV[@]}" $tsctl up \
         --authkey "$TS_AUTHKEY" --hostname "${TS_HOSTNAME:-muse-connect}" --accept-routes=false 2>&1 \
         | sed -E 's/(tskey-)[A-Za-z0-9_-]+/\1***/g'
     else
@@ -687,16 +689,16 @@ start_tailscale() {
   # Muse/ibox only — the repl lane never reaches this function, and its
   # engine warns instead (see engine_tailnet_ssh in connect-tailnet.sh).
   if [[ "${TS_SSH:-false}" == true ]]; then
-    "${runas[@]}" "${TSENV[@]}" $tsctl set --ssh 2>&1 | tail -2 || warn "tailscale set --ssh gagal — OpenSSH tetap jadi lane"
+    "${TSENV[@]}" $tsctl set --ssh 2>&1 | tail -2 || warn "tailscale set --ssh gagal — OpenSSH tetap jadi lane"
   fi
-  "${runas[@]}" "${TSENV[@]}" $tsctl status 2>&1 | head -3 || true
-  "${runas[@]}" "${TSENV[@]}" $tsctl ip -4 2>/dev/null || true
+  "${TSENV[@]}" $tsctl status 2>&1 | head -3 || true
+  "${TSENV[@]}" $tsctl ip -4 2>/dev/null || true
   # Relogin timer (toolkit standard): the unit restarts a crashed
   # daemon but cannot re-login a Logged-out node — the timer does
   # that (every 2 min). Installed only when an authkey is available;
   # the key lives in the 600 env file, never in the unit or the log.
   if [[ -n "${TS_AUTHKEY:-}" ]]; then
-    install_tailscale_relogin "$HOME/.local/bin" "$HOME/.config" "$SSH_USER" \
+    install_tailscale_relogin "$HOME/.local/bin" "$HOME/.config" "root" \
       "$BINDIR/tailscale" "$sock" "${TS_HOSTNAME:-}" "" "false" \
       "$([ "${TS_SSH:-false}" == true ] && echo true || echo false)" \
       || warn "tailscale-relogin install failed — Logged-out will need a manual --connect"

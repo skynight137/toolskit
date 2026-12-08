@@ -109,6 +109,12 @@ Unit=tailscale-relogin.service
 WantedBy=timers.target
 EOF
   ${SUDO:-} systemctl daemon-reload
+  # Persistent masters for the keeper: /etc is wiped on redeploy, so the
+  # user-manager-keeper restores these from this copy (same reason as
+  # tailscaled.service). Copy from /etc (readable) to $HOME (writable);
+  # no SUDO needed for this direction.
+  mkdir -p "${HOME}/.local/share/tailscale/restore"
+  cp /etc/systemd/system/tailscale-relogin.service /etc/systemd/system/tailscale-relogin.timer "${HOME}/.local/share/tailscale/restore/" 2>/dev/null || true
   ${SUDO:-} systemctl enable --now tailscale-relogin.timer >/dev/null 2>&1 \
     || { warn "tailscale-relogin.timer could not be enabled"; return 1; }
   # Run the check once now: it proves the script works AND sets the

@@ -599,6 +599,11 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable tailscaled.service >/dev/null 2>&1 || true
+  # Persistent master for the keeper: /etc is wiped on redeploy, so the
+  # user-manager-keeper restores the unit from this copy (no --connect
+  # needed — the daemon reads the persisted state and is logged in).
+  mkdir -p "${HOME}/.local/share/tailscale/restore"
+  cp /etc/systemd/system/tailscaled.service "${HOME}/.local/share/tailscale/restore/tailscaled.service"
 }
 
 start_tailscale() {

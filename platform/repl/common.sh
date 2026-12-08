@@ -149,7 +149,7 @@ export JAVA_HOME ANDROID_HOME NODE_DIR \
 # must test the user's shell wiring, not the PATH this script just built
 # (otherwise the export below makes the check self-fulfilling).
 _ENTRY_PATH="$PATH"
-export PATH="$XDG_BIN_HOME:$JAVA_HOME/bin:$SDK/cmdline-tools/bin:$SDK/platform-tools:$NODE_DIR/bin:$PATH"
+export PATH="$XDG_BIN_HOME:$JAVA_HOME/bin:$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$NODE_DIR/bin:$PATH"
 
 # Per-tool registration ─────────────────────────────────────────────────────
 # Each install function registers (a) the env vars the tool needs and (b) the
@@ -230,7 +230,7 @@ seed_tool_wiring(){
   # install functions) so --clean can resolve line owners without
   # running an installer. wire_tool is an idempotent map assignment.
   wire_tool uv UV_PYTHON_DOWNLOADS UV_PYTHON_PREFERENCE PYTHONPATH -- "$XDG_BIN_HOME"
-  wire_tool android JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS -- "$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
+  wire_tool android JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS -- "$JAVA_HOME/bin" "$SDK/cmdline-tools/latest/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
   wire_tool node NODE_DIR npm_config_prefix "${_TLS_ENV_VARS[@]}" -- "$NODE_DIR/bin" "$WORKSPACE/node_modules/.bin" "$XDG_BIN_HOME"
   wire_tool opencode OPENCODE_CONFIG_DIR -- "$XDG_BIN_HOME"
   wire_tool ollama OLLAMA_INSTALL_DIR OLLAMA_MODELS -- "$XDG_BIN_HOME"

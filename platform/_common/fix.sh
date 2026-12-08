@@ -26,7 +26,7 @@ fix_derive_wiring() {
   # lines after them — any deviation duplicates entries in every shell.
   if [[ -d "$SDK" ]]; then
     record_tool_env_vars JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS
-    record_tool_path_dirs "$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
+    record_tool_path_dirs "$JAVA_HOME/bin" "$SDK/cmdline-tools/latest/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
   elif [[ -x "$JAVA_HOME/bin/java" ]]; then
     # Standalone Java (no Android SDK): mirror install_java_tools.
     record_tool_env_vars JAVA_HOME
@@ -148,7 +148,7 @@ EOF
     for v in "${vars[@]}"; do printf 'export %s="%s"\n' "$v" "${!v}"; done
     echo "export PATH=\"$XDG_BIN_HOME:\$PATH\""
     local dirs=() d
-    [[ -d "$SDK" ]] && dirs+=("$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools")
+    [[ -d "$SDK" ]] && dirs+=("$JAVA_HOME/bin" "$SDK/cmdline-tools/latest/bin" "$SDK/platform-tools")
     [[ -x "$NODE_DIR/bin/node" ]] && dirs+=("$NODE_DIR/bin")
     for d in "${dirs[@]+"${dirs[@]}"}"; do
       printf 'case ":$PATH:" in *":%s:"*) ;; *) export PATH="%s:$PATH" ;; esac\n' "$d" "$d"

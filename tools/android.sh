@@ -101,7 +101,7 @@ accept_licenses() {
   yes | ANDROID_HOME="$SDK" \
         JAVA_HOME="$JAVA_HOME" \
         JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE $(android_jvm_proxy_opts)" \
-        "$SDK/cmdline-tools/bin/sdkmanager" \
+        "$SDK/cmdline-tools/latest/bin/sdkmanager" \
           --sdk_root="$SDK" --licenses >"$log_file" 2>&1
   pipeline_status=("${PIPESTATUS[@]}")
   set -e
@@ -126,11 +126,18 @@ install_cmdline_tools() {
   echo "  Extracting cmdline-tools..."
   mkdir -p "$TMP_DIR"
   unzip -q -o "$TMP_ZIP" -d "$TMP_DIR"
+  # Canonical layout is $SDK/cmdline-tools/latest/ — a bare `sdkmanager`
+  # (no --sdk_root) determines the SDK root from its own location and
+  # fails "Could not determine SDK root" when the tools sit directly
+  # under $SDK/cmdline-tools/ (e2e ibox 2026-12-08). The kit always
+  # passes --sdk_root itself, so install worked; a user running plain
+  # sdkmanager hit this. Install into latest/ so both paths work.
   rm -rf "$SDK/cmdline-tools"
-  mv "$TMP_DIR/cmdline-tools" "$SDK/cmdline-tools"
+  mkdir -p "$SDK/cmdline-tools"
+  mv "$TMP_DIR/cmdline-tools" "$SDK/cmdline-tools/latest"
   rm -rf "$TMP_DIR" "$TMP_ZIP"
-  chmod +x "$SDK/cmdline-tools/bin/sdkmanager"
-  ok "cmdline-tools installed: $SDK/cmdline-tools"
+  chmod +x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+  ok "cmdline-tools installed: $SDK/cmdline-tools/latest"
 }
 
 install_sdk_pkg() {
@@ -150,7 +157,7 @@ install_sdk_pkg() {
     if ANDROID_HOME="$SDK" \
          JAVA_HOME="$JAVA_HOME" \
          JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTS_VALUE $(android_jvm_proxy_opts)" \
-         "$SDK/cmdline-tools/bin/sdkmanager" \
+         "$SDK/cmdline-tools/latest/bin/sdkmanager" \
            --sdk_root="$SDK" "$pkg" >"$log_file" 2>&1; then
       _rc=0; break
     fi
@@ -202,7 +209,7 @@ install_android_tools() {
   install_sdk_pkg "platforms;$ANDROID_PLATFORM" "Android platform $ANDROID_PLATFORM"
   install_sdk_pkg "build-tools;$ANDROID_BUILD_TOOLS" "Android build tools $ANDROID_BUILD_TOOLS"
 
-  symlink_bins "$SDK/cmdline-tools/bin" sdkmanager avdmanager
+  symlink_bins "$SDK/cmdline-tools/latest/bin" sdkmanager avdmanager
   # platform-tools ships adb + fastboot; both belong on PATH (a solo
   # install used to link adb only, leaving fastboot 37.0.3 callable only
   # by its full SDK path — fresh-VM test, 2026-12-08).
@@ -228,6 +235,6 @@ EOF
   fi
 
   record_tool_env_vars JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS
-  record_tool_path_dirs "$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
-  wire_tool android JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS -- "$JAVA_HOME/bin" "$SDK/cmdline-tools/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
+  record_tool_path_dirs "$JAVA_HOME/bin" "$SDK/cmdline-tools/latest/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
+  wire_tool android JAVA_HOME ANDROID_HOME JAVA_TOOL_OPTIONS -- "$JAVA_HOME/bin" "$SDK/cmdline-tools/latest/bin" "$SDK/platform-tools" "$XDG_BIN_HOME"
 }

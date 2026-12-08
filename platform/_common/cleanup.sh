@@ -170,7 +170,11 @@ clean_android() {
   step "Removing Android toolchain (Java $JAVA_MAJOR + SDK)"
   rm_data android "$JAVA_HOME"
   rm -rf "$SDK"
-  rm_bin java javac jar jshell javap sdkmanager avdmanager adb
+  # fastboot belongs here: install links both adb AND fastboot into
+  # $XDG_BIN_HOME (9-issues fix #7), but clean used to list adb only —
+  # the fastboot symlink survived clean as a dangling link (e2e ibox
+  # 2026-12-08). Keep this list in sync with the install symlinks.
+  rm_bin java javac jar jshell javap sdkmanager avdmanager adb fastboot
   ok "Android toolchain removed"
 }
 
@@ -349,12 +353,21 @@ clean_podman() {
       || warn "podman watcher hook could not be removed — remove it by hand: bash $REPO_ROOT/platform/muse/hooks/manage.sh remove toolkit-podman-watch"
   fi
   rm -rf "$_bundle"
-  rm -f "$XDG_BIN_HOME/podman" "$XDG_BIN_HOME/podman-keeper" "$XDG_BIN_HOME/crun"
+  rm -f "$XDG_BIN_HOME/podman" "$XDG_BIN_HOME/podman-keeper" "$XDG_BIN_HOME/crun" \
+        "$XDG_BIN_HOME/pasta" "$XDG_BIN_HOME/passt"
   # containers.conf points conmon at the bundle — remove it only when it
   # still references the bundle (a system podman conf is not ours to delete).
   local _conf="$HOME/.config/containers/containers.conf"
   if [[ -f "$_conf" ]] && grep -q "podman-static" "$_conf" 2>/dev/null; then
     rm -f "$_conf"
+  fi
+  # policy.json is ours when it carries the default
+  # insecureAcceptAnything entry — both the bundle copy and our fallback
+  # have it, while a user-written restrictive policy (sigstore) does
+  # not. That keeps a system podman's policy untouched.
+  local _pol="$HOME/.config/containers/policy.json"
+  if [[ -f "$_pol" ]] && grep -q "insecureAcceptAnything" "$_pol" 2>/dev/null; then
+    rm -f "$_pol"
   fi
   ok "Podman removed"
 }

@@ -12,6 +12,15 @@
 # redeploy). After this installer runs, a redeploy only loses the timer
 # registration in /etc; the keeper script itself survives in $HOME.
 #
+# Platform limit (NOT a kit gap — e2e ibox 2026-12-08): the InstaBox
+# guest kernel denies mount inside a user namespace (`unshare -Urm
+# mount -t proc` -> permission denied), so a container fails to start
+# (exit 126) even when policy.json + pasta/passt are all in place.
+# Podman on ibox is therefore install-correct but container execution
+# is blocked by the guest kernel; on muse-hop (where the kernel allows
+# it) containers run. Do not "fix" this in the kit — there is no kit
+# setting that grants the guest kernel a mount it refuses.
+#
 # This installer does NOT touch apt sources or timezone — those belong to
 # the restore layer (museagent-restore-config.sh, install.sh step 0).
 # It does NOT manage n8n — n8n is outside Podman by operator decision.
@@ -48,6 +57,37 @@ conmon_path = ["$bundle/usr/local/lib/podman/conmon"]
 helper_binaries_dir = ["$bundle/usr/local/lib/podman"]
 EOF
   ok "containers.conf written: $conf"
+}
+
+# Write ~/.config/containers/policy.json. Podman refuses to pull
+# without one ("no such file or directory", exit 125 — e2e ibox
+# 2026-12-08) and the static bundle's own copy
+# ($bundle/etc/containers/policy.json) is never read from the bundle
+# itself. Copy the bundle's policy (matching version); fall back to
+# the standard default (insecureAcceptAnything) when it is absent.
+podman_write_policy_json() {
+  local policy="$HOME/.config/containers/policy.json"
+  local bundle_policy="$HOME/podman-static/podman-linux-amd64/etc/containers/policy.json"
+  mkdir -p "$(dirname "$policy")"
+  if [[ -f "$bundle_policy" ]]; then
+    if [[ -f "$policy" ]] && cmp -s "$bundle_policy" "$policy"; then
+      ok "policy.json already installed: $policy"
+      return 0
+    fi
+    cp -f "$bundle_policy" "$policy"
+    ok "policy.json installed from bundle: $policy"
+    return 0
+  fi
+  cat > "$policy" <<'EOF'
+{
+  "default": [
+    {
+      "type": "insecureAcceptAnything"
+    }
+  ]
+}
+EOF
+  ok "policy.json written (default insecureAcceptAnything): $policy"
 }
 
 # Write the crun wrapper at $XDG_BIN_HOME/crun. The box's kernel denies
@@ -219,6 +259,21 @@ install_podman() {
   ln -sfn "$podman_bin" "$XDG_BIN_HOME/podman"
   ok "podman on PATH: $XDG_BIN_HOME/podman -> $podman_bin"
 
+  # 1a2. PATH pasta + passt the same way: both ship in the bundle's
+  # usr/local/bin/ (NOT in helper_binaries_dir, which is
+  # usr/local/lib/podman/) and Podman invokes `pasta` for its default
+  # rootless network — without a PATH entry the run dies exit 127
+  # "command not found" (e2e ibox 2026-12-08). The .avx2 siblings stay
+  # in the bundle; pasta/passt run standalone without them.
+  for _h in pasta passt; do
+    if [[ -x "$bundle/usr/local/bin/$_h" ]]; then
+      ln -sfn "$bundle/usr/local/bin/$_h" "$XDG_BIN_HOME/$_h"
+    else
+      warn "bundle has no $_h — rootless networking may fail"
+    fi
+  done
+  ok "pasta + passt on PATH: $XDG_BIN_HOME/pasta, $XDG_BIN_HOME/passt"
+
   # 1b. Rootless podman needs newuidmap/newgidmap (the uidmap package)
   # for user namespaces with multiple IDs — without it `podman info`
   # dies 'newuidmap: executable file not found in $PATH'. Debian-only
@@ -232,6 +287,9 @@ install_podman() {
 
   # 2. containers.conf (conmon + netavark from the bundle).
   podman_write_containers_conf
+
+  # 2a. policy.json (image trust policy — pull dies exit 125 without it).
+  podman_write_policy_json
 
   # 3. crun wrapper (injects --no-new-keyring).
   podman_write_crun_wrapper

@@ -563,13 +563,49 @@ start_sshd() {
   fi
 }
 
+# Write the tailscaled system unit (idempotent) and enable it, so the
+# daemon is supervised by systemd instead of the hook (user decision
+# 2026-12-08: unit instead of hooks; proven on the fresh VM and on
+# muse-hop — kill -> restart in ~6 s, same IP). Runs as the service
+# user (SSH_USER) with proxy env stripped, same args as the old
+# runuser launch. /etc is wiped on redeploy, so --connect (re)installs
+# the unit every run; that is what makes the unit survive redeploys.
+# The old unshare --bind of TSDIR/hosts is gone: the fresh-VM unit
+# and the muse-hop switch both proved the daemon works without it.
+install_tailscaled_unit() {
+  cat > /etc/systemd/system/tailscaled.service <<EOF
+[Unit]
+Description=Tailscale daemon (muse node, userspace networking)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$SSH_USER
+Group=$SSH_USER
+UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy
+ExecStartPre=/bin/rm -f $sock
+ExecStart=$BINDIR/tailscaled --tun=userspace-networking --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 --state=$TSDIR/tailscaled.state --statedir=$TSDIR --socket=$sock
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable tailscaled.service >/dev/null 2>&1 || true
+}
+
 start_tailscale() {
-  # Userspace tailscale node for a Muse VM. Three sandbox fixes, all
-  # required: 1. real control-plane IPs via an /etc/hosts override
-  # bind-mounted in a private mount namespace (stock resolver is
-  # fake-IP); 2. daemon runs with the *_PROXY env scrubbed (proxied
-  # control fetches get reset by the gateway; direct dials to real IPs
-  # succeed); 3. listeners on 127.0.0.1, never "localhost".
+  # Userspace tailscale node for a Muse VM. The daemon is supervised
+  # by a systemd system unit now (user decision 2026-12-08: unit
+  # instead of the hook; proven on the fresh VM and muse-hop — kill
+  # -> restart in ~6 s, same IP). Two sandbox fixes remain: 1. daemon
+  # runs with the *_PROXY env scrubbed (proxied control fetches get
+  # reset by the gateway; direct dials to real IPs succeed);
+  # 2. listeners on 127.0.0.1, never "localhost". The old unshare
+  # --bind of TSDIR/hosts is gone: the fresh-VM unit and the muse-hop
+  # switch both proved the daemon works without it.
   # Run in a FOREGROUND agent turn (its first direct dials may need an
   # egress approval a background run cannot mint).
   local sock="$TSDIR/tailscaled.sock"
@@ -621,14 +657,10 @@ start_tailscale() {
       tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -qF "$TSDIR/" && kill "$p" || true
     done
     sleep 1; rm -f "$sock"
-    unshare -m bash -c "
-      mount --bind $TSDIR/hosts /etc/hosts || exit 1
-      ${daemon_runas}env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy -u NO_PROXY -u no_proxy \
-        setsid $BINDIR/tailscaled --tun=userspace-networking \
-          --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 \
-          --state=$TSDIR/tailscaled.state --statedir=$TSDIR --socket=$sock \
-          </dev/null >>$LOGDIR/tailscaled.log 2>&1 &
-    "
+    # Daemon supervision is the unit's job now (see
+    # install_tailscaled_unit above); the hook no longer restarts it.
+    install_tailscaled_unit
+    systemctl start tailscaled.service
     for _ in $(seq 1 12); do [[ -S "$sock" ]] && break; sleep 1; done
   fi
   [[ -S "$sock" ]] || { echo "tailscaled socket not ready — see $LOGDIR/tailscaled.log"; return 1; }

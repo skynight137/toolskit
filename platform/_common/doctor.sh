@@ -151,6 +151,20 @@ doctor() {
     warn "Camofox: NOT FOUND (camofox-browser) — install with --camofox, or ignore if not used"
     fail=1
   fi
+  # Muse egress prep: on a Muse VM the server needs the Hatch CA installed
+  # via policy + the proxy translated at start (the prepare helper does
+  # both; it no-ops off-muse). Gate the check on the bundle's presence.
+  if [[ -f /run/hatch/egress-tls/ca-bundle.pem ]]; then
+    local _ca_pem="$HOME/.camofox/hatch-egress-ca.pem"
+    local _pol="$HOME/.cache/camoufox/distribution/policies.json"
+    if [[ -s "$_ca_pem" ]] && grep -qF "$_ca_pem" "$_pol" 2>/dev/null; then
+      ok "Camofox: egress CA installed via policy ($_ca_pem)"
+    else
+      warn "Camofox: egress CA/policy missing — pages will fail SEC_ERROR_UNKNOWN_ISSUER; run: bash install.sh --camofox"
+      fail=1
+    fi
+    [[ -x "${XDG_BIN_HOME:-$HOME/.local/bin}/camofox-prepare-muse" ]] || { warn "Camofox: prepare helper missing — run: bash install.sh --camofox"; fail=1; }
+  fi
   case ":$_ENTRY_PATH:" in
     *":$XDG_BIN_HOME:"*) ok "XDG_BIN_HOME on PATH" ;;
     *) warn "XDG_BIN_HOME NOT on PATH (open a new shell)"; fail=1 ;;

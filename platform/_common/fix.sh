@@ -77,6 +77,7 @@ fix_derive_wiring() {
     # wiped closure snippet, and `--doctor` can gate on them.
     camofox_write_env_snippet
     camofox_write_launcher
+    camofox_write_prepare_muse
   fi
   # Moli: same shape — re-assert the PATH symlink, the launcher and
   # the config template.

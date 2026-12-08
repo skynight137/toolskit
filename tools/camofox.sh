@@ -37,6 +37,16 @@
 #      dirs to the closure, and the platform node's sqlite needs a newer
 #      glibc than the system one, so Firefox dies at every launch while the
 #      server looks healthy. camofox_ensure_node enforces it up front.
+#   7. Muse egress prep — the Muse VM's direct egress is TLS-intercepted
+#      and the server reads only PROXY_* (never HTTPS_PROXY), so a plain
+#      install leaves a server that cannot load any page — and goes stale
+#      with SEC_ERROR_UNKNOWN_ISSUER at the next redeploy, when the CA
+#      rotates. camofox-prepare-muse (generated python helper, eval'd by
+#      the shim at every server start and run once at install) re-extracts
+#      the Hatch CA from the current boot bundle, asserts the Firefox
+#      policy, and translates the live HTTPS_PROXY into PROXY_*. It no-ops
+#      off a Muse VM (it exits silently unless the Hatch CA is in the
+#      bundle), so it is safe to ship on every machine.
 
 CAMOFOX_NPM_PKG="@askjo/camofox-browser"
 camofox_pkg_dir() { printf '%s/lib/node_modules/@askjo/camofox-browser' "$NODE_DIR"; }
@@ -210,13 +220,25 @@ camofox_pin_playwright() {
   echo "  playwright-core $cur -> $CAMOFOX_PLAYWRIGHT_MAX (engine juggler has no bypassServiceWorker)"
   # --no-save: the enclosing package.json is regenerated on the next global
   # install, so writing the pin there would be silently undone.
-  # Capture npm's output: a bare `>/dev/null 2>&1` hides the reason when
-  # the pin fails (it failed twice inside the installer on 2026-12-08 while
-  # succeeding standalone — transient, but undiagnosable). Show the tail
-  # on failure so a fresh-VM failure names its cause.
+  # The pin's npm failed twice inside the installer on 2026-12-08 while
+  # succeeding standalone (transient). Two guards: TMPDIR under XDG_CACHE
+  # (the default /tmp is a 512MB tmpfs — the same pressure that killed the
+  # browser download, so the pin's npm stages there too) and 3 attempts.
+  # A bare `>/dev/null 2>&1` hides the reason when the pin fails, so show
+  # the tail on final failure.
   local _pin_log; _pin_log="$(mktemp)"
-  if ! npm install --prefix "$pkg" --no-audit --no-fund --no-save "playwright-core@$CAMOFOX_PLAYWRIGHT_MAX" >"$_pin_log" 2>&1; then
-    warn "playwright-core pin failed — cookie import will 500 until it is pinned (npm log tail):"
+  local _pin_tmpdir="${XDG_CACHE_HOME:-$HOME/.cache}/camofox-tmp"
+  mkdir -p "$_pin_tmpdir" 2>/dev/null || true
+  local _pin_attempt=1 _pin_ok=0
+  while (( _pin_attempt <= 3 )); do
+    if TMPDIR="$_pin_tmpdir" npm install --prefix "$pkg" --no-audit --no-fund --no-save "playwright-core@$CAMOFOX_PLAYWRIGHT_MAX" >"$_pin_log" 2>&1; then
+      _pin_ok=1; break
+    fi
+    (( _pin_attempt < 3 )) && sleep 10
+    _pin_attempt=$(( _pin_attempt + 1 ))
+  done
+  if (( _pin_ok == 0 )); then
+    warn "playwright-core pin failed after 3 attempts — cookie import will 500 until it is pinned (npm log tail):"
     tail -5 "$_pin_log" >&2 || true
     rm -f "$_pin_log"
     return 0
@@ -358,6 +380,119 @@ EOF
 # ("launched the shim, forgot install.sh --camofox") prints the exact missing
 # piece and the one command that fixes it, instead of the loader's
 # `libgtk-3.so.0: cannot open shared object file`.
+# Muse egress prep helper (generated python, run at every server start
+# via the shim + once at install). Muse-only by construction: it exits 0
+# with no output unless the Hatch Sandbox Egress CA is found in the
+# current boot bundle, so shipping it on every machine is safe.
+#   1. Re-extract the Hatch CA from the CURRENT boot bundle into
+#      ~/.camofox/hatch-egress-ca.pem (idempotent: skip when unchanged).
+#      The CA rotates per redeploy; a stale installed cert makes every
+#      proxied navigation die with SEC_ERROR_UNKNOWN_ISSUER.
+#   2. Assert the Firefox enterprise policy installs it
+#      (~/.cache/camoufox/distribution/policies.json, Certificates.Install),
+#      preserving every other key; only writes when a change is needed.
+#   3. Print `export PROXY_*` lines (stdout) translating the live
+#      HTTPS_PROXY into the PROXY_HOST/PROXY_PORT/PROXY_USERNAME/
+#      PROXY_PASSWORD env the camofox server reads. Human notes go to
+#      stderr, so stdout is safe to eval.
+camofox_write_prepare_muse() {
+  local f="$XDG_BIN_HOME/camofox-prepare-muse"
+  mkdir -p "$XDG_BIN_HOME" || { warn "cannot create $XDG_BIN_HOME — camofox prepare helper not written"; return 0; }
+  # Quoted heredoc: every $ stays literal in the emitted script.
+  cat > "$f" <<'PYEOF'
+#!/usr/bin/env python3
+"""Muse-VM egress prep for the camofox server — CA + policy + proxy.
+
+Eval'd by launch-camofox-browser before the server starts, and run once
+by install.sh --camofox. No-ops (exit 0, no output) unless the Hatch
+Sandbox Egress CA is found in the current boot's CA bundle.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import urllib.parse
+
+CA_DEST = os.path.expanduser("~/.camofox/hatch-egress-ca.pem")
+POLICY = os.path.expanduser("~/.cache/camoufox/distribution/policies.json")
+BUNDLES = [
+    "/run/hatch/egress-tls/ca-bundle.pem",
+    os.environ.get("SSL_CERT_FILE", ""),
+    "/etc/ssl/certs/ca-certificates.crt",
+]
+
+
+def find_hatch_ca():
+    for path in BUNDLES:
+        if not path:
+            continue
+        try:
+            data = open(path).read()
+        except OSError:
+            continue
+        certs = re.findall(
+            r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+            data, re.S)
+        for c in certs:
+            p = subprocess.run(["openssl", "x509", "-noout", "-subject"],
+                               input=c.encode(), capture_output=True)
+            if b"Hatch Sandbox Egress CA" in p.stdout:
+                return c
+    return None
+
+
+def main():
+    cert = find_hatch_ca()
+    if cert is None:
+        return 0  # not a Muse VM (or no Hatch CA in the bundle): no-op
+    try:
+        current = open(CA_DEST).read().strip()
+    except OSError:
+        current = None
+    if current != cert.strip():
+        os.makedirs(os.path.dirname(CA_DEST), exist_ok=True)
+        with open(CA_DEST, "w") as f:
+            f.write(cert + "\n")
+        print("camofox-prepare-muse: egress CA refreshed", file=sys.stderr)
+    try:
+        data = json.load(open(POLICY))
+    except (OSError, ValueError):
+        data = {}
+    pol = data.setdefault("policies", {})
+    inst = pol.setdefault("Certificates", {}).setdefault("Install", [])
+    if CA_DEST not in inst:
+        inst.append(CA_DEST)
+        os.makedirs(os.path.dirname(POLICY), exist_ok=True)
+        with open(POLICY, "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+        print("camofox-prepare-muse: policy asserted", file=sys.stderr)
+    u = urllib.parse.urlparse(
+        os.environ.get("HTTPS_PROXY", "") or os.environ.get("https_proxy", ""))
+    if u.hostname and u.port:
+        print(f"export PROXY_HOST={shlex.quote(u.hostname)}")
+        print(f"export PROXY_PORT={shlex.quote(str(u.port))}")
+        if u.username:
+            print(f"export PROXY_USERNAME={shlex.quote(urllib.parse.unquote(u.username))}")
+        if u.password:
+            print(f"export PROXY_PASSWORD={shlex.quote(urllib.parse.unquote(u.password))}")
+        print(f"camofox-prepare-muse: proxy {u.hostname}:{u.port} "
+              f"auth={bool(u.username)}", file=sys.stderr)
+    else:
+        print("camofox-prepare-muse: no HTTPS_PROXY — starting without proxy",
+              file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+PYEOF
+  chmod +x "$f"
+  ok "camofox prepare helper: $f"
+}
+
 camofox_write_launcher() {
   local f="$XDG_BIN_HOME/launch-camofox-browser"
   mkdir -p "$XDG_BIN_HOME" || { warn "cannot create $XDG_BIN_HOME — camofox launcher not written"; return 0; }
@@ -435,6 +570,14 @@ fi
 # stays in place under its own name on a public bind.
 export PORT="${PORT:-9377}"
 . "$ENVSH"
+
+# Muse egress prep (CA + policy + proxy): the helper no-ops off a Muse VM
+# (it exits silently unless the Hatch CA is in the boot bundle), so this
+# is safe on every machine. It prints `export PROXY_*` lines for eval —
+# the server reads PROXY_HOST/PROXY_PORT, never HTTPS_PROXY directly.
+if [[ -x "$B/camofox-prepare-muse" ]]; then
+  eval "$("$B/camofox-prepare-muse")"
+fi
 
 # Workflow-console hygiene (skill-wide rule, references/exposing-ports.md):
 # the server's JSON request log streamed into a workflow terminal grows
@@ -760,6 +903,12 @@ install_camofox() {
   camofox_write_env_snippet
   camofox_write_env_example
   camofox_write_launcher
+  # 5b) Muse egress prep (CA + policy + proxy): the generated helper the
+  #     shim evals at every server start. No-op off a Muse VM. Run once
+  #     here too, so the policy exists immediately after install.
+  camofox_write_prepare_muse
+  "$XDG_BIN_HOME/camofox-prepare-muse" >/dev/null 2>&1 || \
+    warn "camofox-prepare-muse failed — server may hit SEC_ERROR_UNKNOWN_ISSUER until it is re-run"
 
   # 6) state dir: re-anchor off the volatile $HOME/.camofox + persist the vars
   #    server-wide. ensure_libatomic is not the only durable-state concern —

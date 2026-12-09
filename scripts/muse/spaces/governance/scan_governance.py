@@ -399,6 +399,47 @@ try:
 except Exception as e:
     errors.append(f"system connectors: {e}")
 
+# Trash (recoverable deletes): entries live under
+# ~/.local/share/Trash/hatch/<trash_id>/ with a .trashinfo metadata file
+# (trash_id, original_path, trashed_path, deletion_date, expiry_date,
+# status, top_level_entries) and the content under files/. Expiry is
+# deletion + 30 days, enforced by the trash tool, not the scan.
+trash = []
+troot = os.path.join(HOME, ".local/share/Trash/hatch")
+if os.path.isdir(troot):
+    for tid in sorted(os.listdir(troot)):
+        tdir = os.path.join(troot, tid)
+        if not os.path.isdir(tdir):
+            continue
+        entry = {"trash_id": tid, "original_path": "", "trashed_path": os.path.join(tdir, "files"),
+                 "deletion_date": "", "expiry_date": "", "status": "active", "top_level_entries": []}
+        try:
+            info_path = os.path.join(tdir, ".trashinfo")
+            if os.path.isfile(info_path):
+                with open(info_path, errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        k, v = k.strip(), v.strip().strip('"')
+                        if k in ("original_path", "trashed_path", "deletion_date", "expiry_date", "status"):
+                            entry[k] = v
+                        elif k == "top_level_entries":
+                            try:
+                                entry["top_level_entries"] = json.loads(v)
+                            except Exception:
+                                entry["top_level_entries"] = [v]
+            if not entry["top_level_entries"] and os.path.isdir(entry["trashed_path"]):
+                entry["top_level_entries"] = sorted(os.listdir(entry["trashed_path"]))
+        except Exception as e:
+            errors.append(f"trash {tid}: {e}")
+            continue
+        trash.append(entry)
+else:
+    errors.append(f"trash dir unreadable: {troot}")
+trash.sort(key=lambda r: r["expiry_date"] or "9999")
+
 result = {
     "services": services,
     "hooks": hooks,
@@ -406,12 +447,13 @@ result = {
     "skills": skills,
     "mcpServers": mcp,
     "systemConnectorCount": system_count,
+    "trash": trash,
     "scanError": "; ".join(errors)[:2000] if errors else None,
 }
 outpath = os.path.join(HOME, "workspace/scan_governance.json")
 with open(outpath, "w") as f:
     json.dump(result, f, indent=2)
-print(f"services={len(services)} hooks={len(hooks)} ports={len(ports)} skills={len(skills)} mcp={len(mcp)} systemConnectors={system_count}")
+print(f"services={len(services)} hooks={len(hooks)} ports={len(ports)} skills={len(skills)} mcp={len(mcp)} systemConnectors={system_count} trash={len(trash)} (active={sum(1 for t in trash if t['status'] == 'active')})")
 print(f"errors: {errors}")
 print("ports empty service:", [p for p in ports if not p["service"]])
 print("services:", json.dumps(services, indent=1)[:2000])

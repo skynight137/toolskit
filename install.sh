@@ -27,7 +27,13 @@ fi
 # successful one.
 _INSTALL_LOCKDIR="${XDG_STATE_HOME:-$HOME/.local/state}/toolskit"
 _INSTALL_LOCKFILE="$_INSTALL_LOCKDIR/install.lock"
-if mkdir -p "$_INSTALL_LOCKDIR" 2>/dev/null && touch "$_INSTALL_LOCKFILE" 2>/dev/null; then
+if ! command -v flock >/dev/null 2>&1; then
+  # macOS ships no flock(1) (util-linux only) — the lock is Linux-only.
+  # Warn and run without it: an unguarded `flock -n 9` exits 127 here,
+  # which the branch below misreads as "lock held", failing every
+  # macOS install with a bogus "another install.sh is already running".
+  echo "install: WARNING: flock not found (macOS has no flock(1)) — running without the install lock (two parallel runs may race the uv cache)" >&2
+elif mkdir -p "$_INSTALL_LOCKDIR" 2>/dev/null && touch "$_INSTALL_LOCKFILE" 2>/dev/null; then
   # Append mode: opening must NOT truncate — that would erase the holder's
   # PID written by the run that holds the lock. The holder truncates +
   # writes its PID after acquiring (below).

@@ -10,6 +10,10 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-09
 
+- `(this commit)` — Fix macOS CI: skip the install lock when `flock(1)` is
+  absent (macOS ships no flock; unguarded `flock -n 9` exits 127 and was
+  misread as "lock held", failing all 4 macOS tool-setup legs — uv,
+  cloudflared, node, rclone — on run 48200428623). Linux path unchanged.
 - `ad56d1f` — Governance Space: TRASH menu + restore / permanent-delete
   actions (platform v33). `GOV_VERSION` 1.0.0 → 1.1.0. Space source synced
   from live panel into this template (7 files, byte-identical).

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 import os, re, json, glob, subprocess
 
+# Versioning (rule 2026-12-09, operator): bump SCAN_VERSION on every
+# change; see CHANGELOG.md. 1.0.0 = versioning starts here (trash section
+# + project-skills counting included).
+SCAN_VERSION = "1.0.0"
+
 HOME = os.path.expanduser("~")
 errors = []
 
@@ -453,7 +458,7 @@ result = {
 outpath = os.path.join(HOME, "workspace/scan_governance.json")
 with open(outpath, "w") as f:
     json.dump(result, f, indent=2)
-print(f"services={len(services)} hooks={len(hooks)} ports={len(ports)} skills={len(skills)} mcp={len(mcp)} systemConnectors={system_count} trash={len(trash)} (active={sum(1 for t in trash if t['status'] == 'active')})")
+print(f"scan={SCAN_VERSION} services={len(services)} hooks={len(hooks)} ports={len(ports)} skills={len(skills)} mcp={len(mcp)} systemConnectors={system_count} trash={len(trash)} (active={sum(1 for t in trash if t['status'] == 'active')})")
 print(f"errors: {errors}")
 print("ports empty service:", [p for p in ports if not p["service"]])
 print("services:", json.dumps(services, indent=1)[:2000])

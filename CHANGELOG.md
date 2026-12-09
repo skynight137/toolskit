@@ -1,0 +1,43 @@
+# CHANGELOG
+
+Convention (rule 2026-12-09, operator): everything built gets a version,
+and every update bumps it, so a version difference means something
+changed. Artifact versions: Governance Space `GOV_VERSION`
+(`platform/muse/spaces/governance/client/src/App.tsx`), governance scan
+`SCAN_VERSION` (`platform/muse/spaces/governance/scan_governance.py`).
+Each entry below names its commit hash; backfilled 2026-12-09 from
+`git log`. Earlier history lives in `git log`, not invented here.
+
+## 2026-12-09
+
+- `ad56d1f` — Governance Space: TRASH menu + restore / permanent-delete
+  actions (platform v33). `GOV_VERSION` 1.0.0 → 1.1.0. Space source synced
+  from live panel into this template (7 files, byte-identical).
+- `2c782fe` — Merge `refactor/ibox-args-layout`: namespaced args, full tool
+  wiring, new layout. `install.sh` gate replaces `scripts/setup.sh`;
+  `tools/` + `platform/` layout; scan template moved
+  `scripts/muse/spaces/governance/` → `platform/muse/spaces/governance/`.
+- `6d6e34f` — Governance scan adds trash section (trash_id, original path,
+  expiry, status).
+- `69c861e` — Governance scan counts project skills; `setup.sh` routes
+  `--machine ibox`; add profile-ibox + file-manager tool.
+- (this commit) — Add `CHANGELOG.md`; add `SCAN_VERSION` 1.0.0 to the
+  governance scan (versioning starts here; bump on every change).
+
+## 2026-12-08
+
+- `92223f0` — toolskit muse: Tailscale as user units under `user@0`
+  (muse-kon style).
+- `74a22a7` — toolskit: write persistent Tailscale unit masters for the
+  keeper.
+- `66f0e7c` — file-manager: track v1.0.2 in the toolskit; verify upload
+  target resolves after rename.
+- `289ca60` — muse tailscale: default daemon user is root, not runner.
+- `e8fd595` — tailscale-relogin: route /etc writes + systemctl through
+  `SUDO`.
+- `0552cf7` — tailscale-relogin: arm the timer with `OnBootSec` + run once
+  at install.
+- `9b40c42` — e2e ibox fixes: android clean fastboot + canonical `latest/`,
+  podman policy.json + pasta/passt.
+- `807bfbb` — tailscale: relogin timer in the toolskit (muse+ibox); delete
+  tailscale-watch hook.

@@ -10,6 +10,11 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-09
 
+- `(this commit)` — Fix macOS CI node leg: `tools/node.sh` used GNU-only
+  `cp --no-preserve=ownership`; BSD cp rejects it (exit 64). Guard the flag
+  on GNU cp (`cp --version` probe), BSD falls back to plain `cp -a`.
+  Latent bug, unmasked by the flock fix (run 48211491990: 27/28, only node
+  macOS red).
 - `(this commit)` — Fix macOS CI: skip the install lock when `flock(1)` is
   absent (macOS ships no flock; unguarded `flock -n 9` exits 127 and was
   misread as "lock held", failing all 4 macOS tool-setup legs — uv,

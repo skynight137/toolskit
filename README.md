@@ -4,35 +4,35 @@ Setup and machining repo for the fleet and Muse VMs. One entry point provisions 
 
 ## Explain
 
-`toolskit` turns a fresh box into a working fleet node. Two machine kinds, one command surface:
+`toolskit` turns a fresh box into a working fleet node. Three machine kinds, one command surface:
 
-- **Replit workspace** (`--machine repl`) — full stack: uv, Node/opencode, Java/Android, download tools, cloudflared, Tailscale connect, Camoufox, Lightpanda, Moli, Tor, Hermes Chromium, llm-wiki, plus the beacon loop and watchdog.
+- **Replit workspace** (`--machine repl`) — full stack: uv, Node/opencode, Java/Android, download tools, cloudflared, Tailscale connect, Camoufox, Moli, Tor, Hermes Chromium, plus the beacon loop and watchdog.
 - **Muse VM** (`--machine muse`) — the connect stack: sshd, Tailscale binaries, reverse-tunnel loop, Termix user units, run as an unprivileged service user (`--user runner`).
+- **InstaBox VM** (`--machine ibox`) — the Debian/systemd stack: Tailscale, Node, file-manager on :8091, optional OpenSSH lane on :6800, run as guest user `user` (HOME=/data/home).
 
-`scripts/setup.sh` is the only entry. It detects the machine (`REPL_HOME` set → repl, otherwise muse) or takes `--machine muse|repl`, then hands off to `scripts/setup/profile-repl.sh` or `scripts/setup/profile-muse.sh`. Setup is idempotent — re-runs converge instead of duplicating work. Secrets never live in this repo.
+`install.sh` is the only entry. It detects the machine (`REPL_HOME` set → repl, otherwise muse) or takes `--machine muse|repl|ibox`, then hands off to `platform/repl/profile-repl.sh`, `platform/muse/profile-muse.sh` or `platform/ibox/profile-ibox.sh`. Setup is idempotent — re-runs converge instead of duplicating work. Secrets never live in this repo.
 
 Layout:
 
 ```
+install.sh            entry — lane dispatcher, --machine muse|repl|ibox
+platform/
+  muse/               Muse VM profile + payloads (common.sh, hooks/, spaces/)
+  repl/               Replit profile + payloads (common.sh, dotreplit.py,
+                      nixenv, resolve-libs.sh, generate-closure.sh, ...)
+  ibox/               InstaBox profile
+  _common/            shared modules: core, connect-tailnet, cli, versions,
+                      doctor, fix, cleanup, rc, bin, root, ui_menu
+tools/                one installer script per tool: uv, node, 7z, rclone,
+                      ffmpeg, cloudflared, tailscale, sshx, tor, ...
+                      (file-manager.js lives here too)
 scripts/
-  setup.sh            entry — lane dispatcher, --machine muse|repl
-  setup/              one module per lane: core, common, rc, cli, bin,
-                      uv, node_opencode, expose, download, android, java,
-                      camofox, moli, lightpanda, llm-wiki, connect, connect-tailnet-repl,
-                      profile-muse, profile-repl, doctor, fix, cleanup,
-                      tor, hermes_chromium, ui_menu, zsh, root
   tour.py / tour.sh   tour engine: round-robin workspace visits, per-stop
                       verdicts, failure-streak breaker
-  replit/
-    dotreplit.py      guarded .replit editor (schema + fleet-rule checks,
-                      backup before every mutation)
-    libpool.sh, resolve-libs.sh, generate-closure.sh,
-    start-replit-chromium.sh
-  muse/
-  socks5-probe.py     SOCKS5 reachability probe
   box-scan.sh         read-only box limitation scanner (SPECS ->
                       CAPABILITY -> LIMITATION; human summary + JSON
                       box-scan/1). The box-limits skill routes here.
+  socks5-probe.py     SOCKS5 reachability probe
 tests/
   tool-setup.sh       per-lane install test: install into an isolated
                       root, then the lane's own --doctor line must pass
@@ -47,11 +47,11 @@ tests/
 
 ## How it Works
 
-1. **Dispatch.** `scripts/setup.sh` resolves `--machine` (or auto-detects), then `exec`s the matching profile. The repl profile sources every lane in `scripts/setup/` and `scripts/setup/cli.sh` runs `main` — on a TTY a bare run opens the interactive pick-menu; explicit targets skip the menu.
+1. **Dispatch.** `install.sh` resolves `--machine` (or auto-detects), then `exec`s the matching profile. The repl profile sources every lane in `tools/` and `platform/_common/` and `platform/_common/cli.sh` runs `main` — on a TTY a bare run opens the interactive pick-menu; explicit targets skip the menu.
 2. **Lanes.** Each lane installs one thing and verifies itself: pinned versions, checksum-verified downloads (no `curl|bash` installers), `core.sh` logging/verify primitives shared by both profiles. `doctor.sh` is the read-only toolchain self-check.
-3. **Connect.** The connect lane (`scripts/setup/connect-tailnet.sh` engine + `connect-tailnet-repl.sh` / `profile-muse.sh`) installs one SSH lane (OpenSSH, or Tailscale SSH with `--ssh`) + the Tailscale stack, connects to the tailnet with the operator-supplied auth key, then starts the cece client detached (deduped by pidfile, never fails the connect) if it is planted at `$HOME/workspace/cece-client.sh`. The muse profile records the service user in `.env` as `RS_SSH_USER` and re-asserts the `/root/.ssh` pointer, logind, and root lingering on every start so units auto-start after a redeploy.
+3. **Connect.** The connect lane (`platform/_common/connect-tailnet.sh` engine + `connect-tailnet-repl.sh` / `profile-muse.sh`) installs one SSH lane (OpenSSH, or Tailscale SSH with `--ssh`) + the Tailscale stack, connects to the tailnet with the operator-supplied auth key, then starts the cece client detached (deduped by pidfile, never fails the connect) if it is planted at `$HOME/workspace/cece-client.sh`. The muse profile records the service user in `.env` as `RS_SSH_USER` and re-asserts the `/root/.ssh` pointer, logind, and root lingering on every start so units auto-start after a redeploy.
 4. **Cece.** The cece client (`cece-client.sh`, cece repo — not toolskit) polls the Cece Worker every 60 s carrying a self-report (node, uptime, tour alive, camofox ok, disk, last verdict), executes received commands and POSTs results. It replaces the retired beacon (tsbeacon/beacon-loop/watchdog), exec-runner, crash-shim and mcp-watchdog (2026-12-04). A workspace stop kills it; the next boot's connect starts it again if planted. The MCP server (`mcp-server.mjs`, port 16810) runs via a Replit workflow instead of a watchdog — the direct no-polling command channel.
-5. **`.replit` edits.** Never edit `.replit` with sed — the platform rejects a malformed file and drops the workspace into recovery mode. `scripts/replit/dotreplit.py` parses first, edits only the target section's span, re-parses, re-validates, and restores the backup (`FILE.bak-dtr-<epoch>`) if the dotted key set changed outside the intended op. Fleet rule: nothing may come after `[userenv.shared]`.
+5. **`.replit` edits.** Never edit `.replit` with sed — the platform rejects a malformed file and drops the workspace into recovery mode. `platform/repl/dotreplit.py` parses first, edits only the target section's span, re-parses, re-validates, and restores the backup (`FILE.bak-dtr-<epoch>`) if the dotted key set changed outside the intended op. Fleet rule: nothing may come after `[userenv.shared]`.
 6. **Tour.** `scripts/tour.sh` is a launcher only (env assembly: nix `LD_LIBRARY_PATH` for the tour venv's greenlet, Python resolution); all logic lives in `scripts/tour.py`. A leader workflow runs it round-robin over its members with per-stop verdicts; 3 consecutive failed stops trigger the breaker.
 7. **Tests.** CI runs payload syntax + compile checks, an XDG-absent smoke test, tomlkit provisioning, and the per-tool install matrix on every change.
 
@@ -71,32 +71,32 @@ git clone https://github.com/skynight137/toolskit
 cd toolskit
 
 # Muse VM: connect stack as the unprivileged service user
-bash scripts/setup.sh --machine muse --user runner --tailscale --connect
+bash install.sh --machine muse --user runner --tailscale --connect
 
 # Muse VM: single phases, or read-only status
-bash scripts/setup.sh --machine muse --sshd
-bash scripts/setup.sh --machine muse --tailscale
-bash scripts/setup.sh --machine muse --tor
-bash scripts/setup.sh --machine muse --verify
+bash install.sh --machine muse --sshd
+bash install.sh --machine muse --tailscale
+bash install.sh --machine muse --tor
+bash install.sh --machine muse --verify
 
 # Replit box: bare run opens the interactive pick-menu on a TTY
-bash scripts/setup.sh --machine repl
+bash install.sh --machine repl
 
 # Replit box: full stack, or Tailscale connect + workflows
-bash scripts/setup.sh --machine repl --all
-bash scripts/setup.sh --machine repl --tailscale --connect --workflow
+bash install.sh --machine repl --all
+bash install.sh --machine repl --tailscale --connect --workflow
 
 # Replit box: a single lane, e.g. uv or node
-bash scripts/setup.sh --machine repl --uv
-bash scripts/setup.sh --machine repl --node
+bash install.sh --machine repl --uv
+bash install.sh --machine repl --node
 
 # Health of the local stack (doctor lane, read-only)
-bash scripts/setup.sh --doctor
+bash install.sh --doctor
 
 # Guarded .replit edits
-python3 scripts/replit/dotreplit.py check .replit --role leader
-python3 scripts/replit/dotreplit.py set-env .replit KEY VALUE
-python3 scripts/replit/dotreplit.py add-port .replit 8081
+python3 platform/repl/dotreplit.py check .replit --role leader
+python3 platform/repl/dotreplit.py set-env .replit KEY VALUE
+python3 platform/repl/dotreplit.py add-port .replit 8081
 
 # Tour engine (run by the box's own workflow once installed)
 bash scripts/tour.sh --browser camofox --machine repl
@@ -105,8 +105,8 @@ bash scripts/tour.sh --browser camofox --machine repl
 Tests (what CI runs on every change):
 
 ```bash
-find scripts tests -name '*.sh' -exec bash -n {} \;
-python3 -m py_compile scripts/*.py scripts/replit/*.py scripts/muse/*.py
+find scripts tools platform tests -name '*.sh' -exec bash -n {} \;
+python3 -m py_compile scripts/*.py platform/repl/*.py
 SETUP_ROOT=/tmp/ws bash tests/tool-setup.sh --uv "uv:"
 SETUP_ROOT=/tmp/ws-tomlkit bash tests/tomlkit-provision.sh
 ```
@@ -122,22 +122,22 @@ cd toolskit
 printf 'TS_AUTHKEY=<key>\n' > ~/.ssh/.env && chmod 600 ~/.ssh/.env
 
 # 2. Install the connect stack as runner and connect to the tailnet
-bash scripts/setup.sh --machine muse --user runner --tailscale --connect
+bash install.sh --machine muse --user runner --tailscale --connect
 #    -> prints the client pubkey; add it to the peer's sshd authorized_keys
 
 # 3. Verify the stack is up (read-only)
-bash scripts/setup.sh --machine muse --verify
+bash install.sh --machine muse --verify
 #    -> sshd listening, tailscaled up, node connected, reverse loop running
 
 # 4. On a fresh Replit workspace: clone and run the pick-menu
 git clone https://github.com/skynight137/toolskit
 cd toolskit
-bash scripts/setup.sh --machine repl
+bash install.sh --machine repl
 #    -> pick the lanes in the menu; the connect lane starts the beacon loop
 #       and watchdog detached when tailscaled is up
 
 # 5. Confirm the box is reporting, then guard a .replit change
-python3 scripts/replit/dotreplit.py check .replit --role leader
-python3 scripts/replit/dotreplit.py set-env .replit TS_AUTHKEY <key>
+python3 platform/repl/dotreplit.py check .replit --role leader
+python3 platform/repl/dotreplit.py set-env .replit TS_AUTHKEY <key>
 #    -> check passes, edit lands, backup FILE.bak-dtr-<epoch> beside .replit
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tool-setup.sh — CI driver: install ONE setup.sh tool lane into an
+# tool-setup.sh — CI driver: install ONE install.sh tool lane into an
 # isolated root and verify it with setup's own doctor.
 #
 #   SETUP_ROOT=<dir> bash tests/tool-setup.sh <flag> <doctor-label>
@@ -18,7 +18,7 @@ label="${2:?usage: tool-setup.sh <setup-flag> <doctor-label>}"
 : "${SETUP_ROOT:?SETUP_ROOT must name the isolated install root}"
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-setup_sh="$repo_root/scripts/setup.sh"
+setup_sh="$repo_root/install.sh"
 log="${RUNNER_TEMP:-/tmp}/install-${label//[^A-Za-z0-9]/_}.log"
 
 # GNU timeout is absent on macOS (gtimeout lives in coreutils); fall
@@ -28,7 +28,7 @@ for c in timeout gtimeout; do
   if command -v "$c" >/dev/null 2>&1; then TIMEOUT_BIN="$c"; break; fi
 done
 
-echo "== install: setup.sh $flag (root: $SETUP_ROOT) =="
+echo "== install: install.sh $flag (root: $SETUP_ROOT) =="
 if ! ${TIMEOUT_BIN:+$TIMEOUT_BIN "${TOOL_TIMEOUT:-1200}"} bash "$setup_sh" --machine repl "$flag" </dev/null >"$log" 2>&1; then
   echo "FAIL: install step exited non-zero; last 40 log lines:"
   tail -40 "$log"

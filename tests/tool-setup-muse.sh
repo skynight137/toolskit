@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tool-setup-muse.sh — CI driver: install ONE setup.sh tool lane on a Muse VM
+# tool-setup-muse.sh — CI driver: install ONE install.sh tool lane on a Muse VM
 # into an isolated root and verify it with setup's own doctor.
 #
 #   MUSE_ROOT=<dir> bash tests/tool-setup-muse.sh <flag> <doctor-label>
@@ -26,7 +26,7 @@ label="${2:?usage: tool-setup-muse.sh <setup-flag> <doctor-label>}"
 : "${MUSE_ROOT:?MUSE_ROOT must name the isolated install root}"
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-setup_sh="$repo_root/scripts/setup.sh"
+setup_sh="$repo_root/install.sh"
 log="${RUNNER_TEMP:-/tmp}/install-muse-${label//[^A-Za-z0-9]/_}.log"
 
 # GNU timeout is absent on macOS (gtimeout lives in coreutils); fall
@@ -48,7 +48,7 @@ export XDG_BIN_HOME="$MUSE_ROOT/.local/bin"
 export MUSE_ENV_FILE="$MUSE_ROOT/env.sh"
 export PATH="$XDG_BIN_HOME:$PATH"
 
-echo "== install: setup.sh --machine muse $flag (root: $MUSE_ROOT) =="
+echo "== install: install.sh --machine muse $flag (root: $MUSE_ROOT) =="
 if ! ${TIMEOUT_BIN:+$TIMEOUT_BIN "${TOOL_TIMEOUT:-1200}"} bash "$setup_sh" --machine muse "$flag" </dev/null >"$log" 2>&1; then
   echo "FAIL: install step exited non-zero; last 40 log lines:"
   tail -40 "$log"

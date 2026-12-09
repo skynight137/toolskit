@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # camofox_e2e.sh — end-to-end check for the npm-global Camofox lane
-# (`bash setup.sh --camofox`). Exercises the REST API the MCP adapter and
+# (`bash install.sh --camofox`). Exercises the REST API the MCP adapter and
 # the tour's camofox engine speak, on a private port with a throwaway key.
 #
 # Runs against whatever is installed: `camofox-browser` on PATH (required),
@@ -26,15 +26,15 @@ bad(){ echo "FAIL: $1"; fail=$((fail+1)); }
 cleanup(){ [[ -f "$PIDF" ]] && kill "$(cat "$PIDF")" 2>/dev/null || true; rm -rf "$SCRATCH"; }
 trap cleanup EXIT
 
-command -v camofox-browser >/dev/null || { echo "FAIL: camofox-browser not on PATH — run: bash setup.sh --camofox"; exit 1; }
+command -v camofox-browser >/dev/null || { echo "FAIL: camofox-browser not on PATH — run: bash install.sh --camofox"; exit 1; }
 
-# 0. apply the GTK/X11 closure (Firefox needs it). setup.sh writes env.sh;
+# 0. apply the GTK/X11 closure (Firefox needs it). install.sh writes env.sh;
 #    a live shell already sourced it via the rc, but a bare run has not.
 #    NOTE: this is exactly what a NON-interactive shell (.replit workflow, Run
 #    button, cron) fails to do — a bare `camofox-browser` there starts Firefox
 #    with no GTK closure and dies with
 #    `libmozgtk.so: libgtk-3.so.0: cannot open shared object file`. Use
-#    $XDG_BIN_HOME/launch-camofox-browser (written by setup.sh --camofox /
+#    $XDG_BIN_HOME/launch-camofox-browser (written by install.sh --camofox /
 #    --fix) in those shells instead of a bare camofox-browser.
 ENVSH="${CAMOFOX_STATE_DIR:-${XDG_CONFIG_HOME:-${REPL_HOME:-$HOME}/.config}/camofox}/env.sh"
 [[ -f "$ENVSH" ]] && . "$ENVSH"
@@ -75,11 +75,11 @@ code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST "$BASE/sessions/e2e/c
 #     Narrow but fatal: the param is sent ONLY for storage-state pages, i.e.
 #     restoring a user whose persisted state carries localStorage/origins —
 #     every real logged-in account — so cookie import 500s while tabs work.
-#     A bare `npm install -g` bumps the client past the pin setup.sh writes.
+#     A bare `npm install -g` bumps the client past the pin install.sh writes.
 _cb="$(command -v camofox-browser)"; _pw=""
 [[ -n "$_cb" ]] && _pw="$(dirname "$(readlink -f "$_cb")")/../node_modules/playwright-core/lib/coreBundle.js"
 if [[ -f "$_pw" ]] && grep -q bypassServiceWorker "$_pw"; then
-  bad "playwright-core sends bypassServiceWorker (engine rejects it) — cookie import of a logged-in account will 500; run: bash setup.sh --camofox"
+  bad "playwright-core sends bypassServiceWorker (engine rejects it) — cookie import of a logged-in account will 500; run: bash install.sh --camofox"
 else
   ok "playwright-core compatible with the engine's juggler schema"
 fi

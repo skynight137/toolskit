@@ -29,7 +29,7 @@
  *   POST <dir>/?delete=1  POST <dir>/?rename=1  POST <file>?save=1
  */
 
-const FM_VERSION = '1.0.0';
+const FM_VERSION = '1.0.2';
 
 const http = require('http');
 const fs = require('fs');
@@ -1363,11 +1363,15 @@ function handleResolve(req, res, rawPath, currentDirFs) {
   else if (v.startsWith('~/')) v = os.homedir() + v.slice(1);
   else if (!v.startsWith('/')) v = path.join(currentDirFs, v);
   // Absolute filesystem path -> root-relative for safeResolve.
+  // ROOT itself is the prefix when it already ends in '/' (ROOT='/' ->
+  // prefix '/', not '//', which no real path starts with).
+  const rootPrefix = ROOT.endsWith('/') ? ROOT : ROOT + '/';
+  const realPrefix = ROOT_REAL.endsWith('/') ? ROOT_REAL : ROOT_REAL + '/';
   let rel;
   if (v.startsWith('/')) {
     if (v === ROOT || v === ROOT_REAL) rel = '/';
-    else if (v.startsWith(ROOT + '/')) rel = v.slice(ROOT.length);
-    else if (v.startsWith(ROOT_REAL + '/')) rel = v.slice(ROOT_REAL.length);
+    else if (v.startsWith(rootPrefix)) rel = v.slice(ROOT.length);
+    else if (v.startsWith(realPrefix)) rel = v.slice(ROOT_REAL.length);
     else return send(403, { error: 'That path is outside the served directory.' });
   } else {
     rel = v;
@@ -1376,7 +1380,8 @@ function handleResolve(req, res, rawPath, currentDirFs) {
   if (!resolved || !isWithinRoot(resolved)) return send(403, { error: 'That path is outside the served directory.' });
   fs.stat(resolved, (err, stat) => {
     if (err) return send(404, { error: 'No file or folder found at ' + v });
-    const urlPath = resolved.slice(ROOT.length) || '/';
+    let urlPath = resolved.slice(ROOT.length) || '/';
+    if (!urlPath.startsWith('/')) urlPath = '/' + urlPath;
     if (stat.isDirectory()) {
       return send(200, { kind: 'dir', path: urlPath.endsWith('/') ? urlPath : urlPath + '/', name: path.basename(resolved) || '/', size: stat.size });
     }
@@ -1500,8 +1505,25 @@ function handleUpload(req, res, directoryPath, reqPath, overwrite = false) {
           fs.unlink(tempPath, () => {});
           return uploadRejected(res, 500, `Upload failed: ${err.message}`);
         }
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ message: `Uploaded ${fileName} to ${reqPath}` }));
+        // Hardening (2026-12-08): a rename can leave a stale negative
+        // dentry for the target name, so the file exists on disk but
+        // its name briefly does not resolve (readdir shows it, lookup
+        // returns ENOENT — observed on xbotz 2026-12-08). Verify the
+        // name resolves before answering 200, so a phantom upload is
+        // never reported as success; retry briefly, then fail loudly
+        // instead of confusing the client.
+        let attempts = 0;
+        const confirm = () => {
+          fs.stat(target, (statErr) => {
+            if (!statErr) {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              return res.end(JSON.stringify({ message: `Uploaded ${fileName} to ${reqPath}` }));
+            }
+            if (++attempts < 3) return setTimeout(confirm, 100);
+            return uploadRejected(res, 500, `Uploaded ${fileName} but its name is not yet visible (transient filesystem delay) — please retry in a minute.`);
+          });
+        };
+        confirm();
       });
     });
   };

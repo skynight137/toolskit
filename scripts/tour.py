@@ -2,21 +2,21 @@
 """tour.py — the unified session keep-alive tour (fleet session keep-alive).
 
 A SHARED ready-to-run script: it lives at the scripts/ root — NOT in
-scripts/setup/ (setup prepares; it never runs things) — and serves
+tools/ or platform/ (setup prepares; it never runs things) — and serves
 both machine kinds, selected by `--machine muse|repl` (env
-TOUR_MACHINE fallback; default auto-detect, mirroring setup.sh:
+TOUR_MACHINE fallback; default auto-detect, mirroring install.sh:
 REPL_HOME set → repl, else muse). The machine picks the defaults that
 differ per VM kind — the XDG base the engine homes resolve under, the
 default cookie-jar location, the default log dir — while every
 explicit env var still wins over a machine default.
 
-ONE tour program, engine chosen by flag: `--browser lightpanda|camofox`
+ONE tour program, engine chosen by flag: `--browser camofox|moli`
 (env TOUR_BROWSER fallback, no default — the engine must be named).
 It supersedes lp-tour.py
-(the Lightpanda-only tour) — the Lightpanda engine below is that proven
-program ported unchanged in mechanics; the camofox engine drives the
+(the Lightpanda-only tour; the Lightpanda engine was removed
+2026-12-08) — the camofox engine drives the
 camofox server API through its own built-in client (below) and reaches
-the same diagnosis grade. See references/lightpanda.md and
+the same diagnosis grade. See
 references/session-keepalive.md for the engine comparison and mechanics.
 
 Both engines implement ONE adapter pattern, and engine selection is
@@ -32,7 +32,7 @@ The stop lifecycle every adapter follows:
   prepare (resolve config + credentials, probe the engine's runtime)
   → plant cookies → open one session/tab on the target URL → poll and
   sample until the shared verdict engine decides → optional cookie
-  read-back (Lightpanda write-back) → close the session/tab.
+  read-back (TOUR_JAR_WRITEBACK) → close the session/tab.
 Verdicts, dwell handling and the circuit breaker live OUTSIDE the
 adapters, in the shared tour loop.
 
@@ -58,31 +58,12 @@ resets the count. The counter stays, the exit goes: the first trip in a
 round restarts the local camofox server (process-level, tour workflow
 untouched) and the tour CONTINUES; a fresh streak after that restart
 backs off (skip the rest of the round) and never exits. ALL page reads
-in the poll loop are bounded — asyncio.wait_for on the Lightpanda side,
-an explicit request timeout on every camofox call — because a stuck
+in the poll loop are bounded — an explicit request timeout on every
+engine call — because a stuck
 challenge page once wedged an unbounded read for ~100s; main() additionally
 caps every stop at STOP_TIMEOUT (POLL + DWELL + 300s by default).
 
-Lightpanda engine (proven shape, fleet trial 2026-11-06):
-  * one fresh server per stop, torn down after the stop: Lightpanda has
-    zero idle cost, so there is no resident server to keep warm;
-  * the server's stdout/stderr go to a per-stop log FILE, never a pipe —
-    an undrained PIPE wedges the server silently;
-  * cookies plant ONLY via the server's native --cookie loader, with the
-    jar converted to a CDP cookie array. Playwright's Storage.setCookies
-    FAILS against Lightpanda (BrowserContextNotLoaded) — do not "fix"
-    this by switching to CDP planting;
-  * navigation always goes through a fresh ctx.new_page(): the default
-    CDP page is a non-navigable startup session;
-  * the jar is re-converted every round, so a re-imported jar is picked
-    up without restarting the tour;
-  * TOUR_JAR_WRITEBACK: after each SHELL stop the live session's cookies
-    are merged back into the jar (freshest per name/domain/path, atomic
-    tmp+replace, mode 600, fail-open), so the session keeps what it
-    earns — notably a cf_clearance — across stops and rounds instead of
-    re-facing the challenge from a static jar.
-
-Popup dismissal (BOTH engines): a rendered shell is not a booted
+Popup dismissal (all engines): a rendered shell is not a booted
 workspace — Replit parks blocking dialogs on the project page (the
 "Keep using Replit?" session dialog, the Starter-limit upsell) and
 the workspace does not start until they are closed (fleet finding,
@@ -90,7 +71,7 @@ user-verified 2026-11-07: SHELL in the log, node offline in the
 netmap). Each stop therefore dismisses popups — once the shell is
 reached, before the dwell, and again before the post-hold sample —
 clicking ONLY whitelisted dismiss controls (see POPUP_SAFE_TEXTS /
-POPUP_NEVER_RE above the Lightpanda engine). The stop summary counts
+POPUP_NEVER_RE in the shared helpers below). The stop summary counts
 them (`popups_dismissed=<n>`); a limit/upsell dialog still standing
 afterwards is logged as `popup-wall:` (observability only — SHELL
 alone never proved a boot; the netmap is the judge).
@@ -120,23 +101,21 @@ the [LEVEL] token.
 Config (fleet "big env" rule: a var already set in the system
 environment WINS; the engine home's .env file only fills gaps; the
 source of every var is logged at startup, name + source only):
-  file      lightpanda: $LIGHTPANDA_HOME/.env (LIGHTPANDA_ENV_FILE wins)
             camofox:    $XDG_CONFIG_HOME/camofox/.env (CAMOFOX_ENV_FILE
                         wins, then legacy $CAMOFOX_ROOT/.env — the same
                         discovery the camofox lane itself documents)
   TOUR_LINKS          required: comma/whitespace-separated project URLs
                       (fallback: LP_LINKS — the lp-tour-era name, kept
                       for one release so captain .env files work as-is)
-  TOUR_BROWSER        lightpanda|camofox (fallback for --browser)
+  TOUR_BROWSER        camofox|moli (fallback for --browser)
   TOUR_MACHINE        muse|repl (fallback for --machine; default
                       auto-detect: REPL_HOME set → repl, else muse —
-                      the same rule setup.sh uses. Like TOUR_BROWSER
+                      the same rule install.sh uses. Like TOUR_BROWSER
                       it is NOT read from the .env file: the file's
                       own location depends on the machine's homes)
   TOUR_COOKIES        cookie jar, browser-export or Playwright format
-                      (fallback LP_COOKIES; default lightpanda:
-                      $LIGHTPANDA_HOME/cookies.json, camofox:
-                      $XDG_CONFIG_HOME/camofox/cookies.json)
+                      (fallback LP_COOKIES; default is the engine's own
+                      cookies.json under its state root)
   TOUR_DWELL_S        seconds the tab is held per stop   (default 30)
   TOUR_GAP_S          sleep between stops, tab closed    (default 0)
   TOUR_POLL_S         budget for the shell marker        (default 150;
@@ -146,15 +125,10 @@ source of every var is logged at startup, name + source only):
                       fallback LP_MAX_ROUNDS)
   TOUR_ONLY           run only the stop with this last path segment
                       (fallback LP_ONLY)
-  TOUR_JAR_WRITEBACK  lightpanda only: 1 = merge live cookies back into
+  TOUR_JAR_WRITEBACK  1 = merge live cookies back into
                       the jar after each SHELL stop (default off;
                       fallback LP_JAR_WRITEBACK; merge-only, fail-open)
   TOUR_LOG_COLOUR     1 = colour the [LEVEL] token       (default off)
-  TOUR_BASE_PORT      lightpanda: first CDP port; stop i uses +i
-                      (default 19401; fallback LP_BASE_PORT)
-  TOUR_LOG_DIR        lightpanda: per-stop server logs   (fallback
-                      LP_LOG_DIR; default is machine-chosen: repl
-                      $REPL_HOME/logs, muse ~/workspace/logs)
   TOUR_CAMOFOX_USER   camofox: server user id holding the session
                       (default "tour")
   TOUR_CAMOFOX_SESSION  camofox: session-key prefix; stop i uses
@@ -164,10 +138,6 @@ source of every var is logged at startup, name + source only):
                       the launcher and the tour in parallel; the
                       --check probe stays one-shot)    (default 180)
   CAMOFOX_BASE_URL    camofox: server URL (default http://127.0.0.1:9377)
-  TOUR_PW_HEADLESS    patchright/cloakbrowser: headless launch
-                      (default true)
-  TOUR_CLOAK_HUMANIZE cloakbrowser: behavioural humanize layer
-                      (default off)
   MOLI_CDP_URL        moli: `moli serve` CDP endpoint
                       (default http://127.0.0.1:9222)
   TOUR_MOLI_AUTOSTART moli: 1 = the tour spawns `moli serve` itself
@@ -177,16 +147,11 @@ source of every var is logged at startup, name + source only):
                       then `moli` on PATH)
   MOLI_HOME           install/state root (default <machine XDG
                       config base>/moli)
-  LIGHTPANDA_HOME     install/state root (default <machine XDG config
-                      base>/lightpanda: $XDG_CONFIG_HOME when set, else
-                      repl $REPL_HOME/.config, muse ~/.config)
-  LIGHTPANDA_BIN      engine binary (default $LIGHTPANDA_HOME/lightpanda,
-                      then `lightpanda` on PATH)
 
 Run via tour.sh (it assembles LD_LIBRARY_PATH on nix boxes + the
 venv python, and passes --browser/--machine straight through).
 `tour.py --check` resolves and prints the config, probes the engine
-(binary + jar for lightpanda, server health + jar for camofox), and
+(binary + jar for moli, server health + jar for camofox), and
 exits without opening anything.
 """
 import asyncio, json, os, shutil, signal, socket, subprocess, sys, time, urllib.error, urllib.request
@@ -216,7 +181,7 @@ TOOLSKIT_HEAD = _toolskit_head()
 # cannot move its own home, so it is not consulted for this one var).
 # There is NO default engine (2026-12-04): a silent default hid
 # misconfiguration — the fleet runs camofox everywhere, so a bare
-# invocation silently using lightpanda was a footgun. Name the engine
+# invocation silently using the wrong engine was a footgun. Name the engine
 # or the run fails loudly. The name is only a KEY: the ENGINES registry
 # (below, after machine selection — env discovery needs the machine's
 # homes) maps it to the adapter that actually runs.
@@ -234,7 +199,7 @@ def _cli_browser(argv):
 BROWSER = (_cli_browser(sys.argv[1:])
            or os.environ.get("TOUR_BROWSER") or "").strip().lower()
 if not BROWSER:
-    print("tour: no browser engine — pass --browser lightpanda|camofox|moli|patchright|cloakbrowser or set TOUR_BROWSER", file=sys.stderr)
+    print("tour: no browser engine — pass --browser camofox|moli or set TOUR_BROWSER", file=sys.stderr)
     raise SystemExit(2)
 _COLOUR_FLAG = "--colour" in sys.argv or "--color" in sys.argv
 
@@ -249,7 +214,7 @@ def _cli_machine(argv):
 
 
 # ── machine selection ──────────────────────────────────────────────────
-# Mirrors setup.sh exactly: --machine wins, then TOUR_MACHINE from the
+# Mirrors install.sh exactly: --machine wins, then TOUR_MACHINE from the
 # SYSTEM env (not the .env file — the file lives in the machine's
 # engine home, so it cannot choose its own machine), then auto-detect:
 # REPL_HOME set (a Replit workspace) → repl, otherwise muse. The
@@ -278,11 +243,7 @@ elif MACHINE == "repl":
                         or os.path.expanduser("~"), ".config")
 else:
     _XDG = os.path.expanduser("~/.config")
-_LP_HOME_AMBIENT = os.environ.get("LIGHTPANDA_HOME") or os.path.join(
-    _XDG, "lightpanda")
 _CF_CONFIG_HOME = os.path.join(_XDG, "camofox")
-_PW_HOME = os.path.join(_XDG, "patchright")
-_CLOAK_HOME = os.path.join(_XDG, "cloakbrowser")
 _MOLI_HOME = os.path.join(_XDG, "moli")
 
 
@@ -301,7 +262,7 @@ _MOLI_HOME = os.path.join(_XDG, "moli")
 #                    log line; FATAL problems log + sys.exit(2) here,
 #                    exactly as the inline blocks did
 #   prepare_round(rnd) -> per-round work before the stops (default:
-#                    none — Lightpanda re-converts its jar)
+#                    none)
 #   run_stop(idx, url) -> async; one stop, returning
 #                    (verdict, time_to_shell_s, rss_peak_mb,
 #                    popups_dismissed)
@@ -309,8 +270,8 @@ _MOLI_HOME = os.path.join(_XDG, "moli")
 #                    none); _cleanup calls it on EVERY registered
 #                    engine, so the inactive engine's no-op keeps the
 #                    old both-globals-checked semantics
-# The engine bodies themselves (run_stop_lightpanda, the cf_* client,
-# run_stop_camofox) live in the engine sections below and are called
+# The engine bodies themselves (the cf_* client,
+# run_stop_camofox, the local Playwright stops) live in the engine sections below and are called
 # from these adapters at runtime. Adding an engine = one more adapter
 # class + one more ENGINES line.
 
@@ -347,75 +308,6 @@ class _Engine:
         """Restart the engine's resident server after a breaker trip.
         Base: no resident server to restart — the caller backs off."""
         return False
-
-
-class _LightpandaEngine(_Engine):
-    def env_file(self):
-        # The lightpanda home — the same discovery the engine's own
-        # tooling uses.
-        return (os.environ.get("LIGHTPANDA_ENV_FILE")
-                or os.path.join(_LP_HOME_AMBIENT, ".env"))
-
-    def jar_default(self):
-        return os.path.join(HOME, "cookies.json")
-
-    def config_line(self):
-        return (f"config: resolved: home={HOME} bin={BIN} jar={JAR} "
-                f"base_port={BASE_PORT} writeback={WRITEBACK}")
-
-    def check(self):
-        rc = 0
-        if os.path.isfile(BIN) and os.access(BIN, os.X_OK):
-            ver = subprocess.run([BIN, "version"], capture_output=True,
-                                 text=True, timeout=10)
-            print(f"check: binary ok: {BIN} (version "
-                  f"{ver.stdout.strip() or '?'})", flush=True)
-        else:
-            print(f"check: binary MISSING or not executable: {BIN} — "
-                  "run: bash setup.sh --lightpanda", flush=True)
-            rc = 1
-        if os.path.exists(JAR):
-            try:
-                n = convert_jar()
-                print(f"check: jar ok: {JAR} ({n} cookies)", flush=True)
-            except Exception as e:
-                print(f"check: jar UNREADABLE: {JAR}: {e}", flush=True)
-                rc = 1
-        else:
-            print(f"check: jar missing: {JAR} — a tour would FATAL on "
-                  "it; export a fresh jar from the account's browser "
-                  "session", flush=True)
-            rc = 1
-        return rc
-
-    def prepare(self):
-        if not os.path.exists(JAR):
-            log(f"FATAL: jar missing at {JAR}", "ERROR")
-            sys.exit(2)
-        if not (os.path.isfile(BIN) and os.access(BIN, os.X_OK)):
-            log(f"FATAL: lightpanda binary missing at {BIN} — "
-                "run: bash setup.sh --lightpanda", "ERROR")
-            sys.exit(2)
-        n = convert_jar()
-        return f" cookies={n}"
-
-    def prepare_round(self, rnd):
-        try:
-            n = convert_jar()
-            log(f"round {rnd}: jar reconverted, cookies={n}", "SKIP")
-        except Exception as e:
-            log(f"round {rnd}: jar reconvert failed ({e}); "
-                "reusing previous", "WARN")
-
-    async def run_stop(self, idx, url):
-        return await run_stop_lightpanda(idx, url)
-
-    def teardown(self):
-        if CURRENT_SRV is not None:
-            try:
-                CURRENT_SRV.kill()
-            except Exception:
-                pass
 
 
 def _pid_alive(pid):
@@ -627,7 +519,7 @@ class _CamofoxEngine(_Engine):
 
 class _PwEngine(_Engine):
     """Shared adapter for the local Playwright engines (the section
-    below the Lightpanda engine): a real local Chromium, launched
+    below): a real local Chromium, launched
     once per tour process and reused by every stop. Subclasses set
     KEY (registry name), HOME (engine home), LAUNCH (the async
     launcher in the engine section). prepare() is sync by interface,
@@ -664,8 +556,7 @@ class _PwEngine(_Engine):
 
     def config_line(self):
         return (f"config: resolved: {self.KEY} "
-                f"profile={self.profile_dir()} jar={JAR} "
-                f"headless={PW_HEADLESS}")
+                f"profile={self.profile_dir()} jar={JAR}")
 
     def check(self):
         rc = 0
@@ -719,18 +610,6 @@ class _PwEngine(_Engine):
         pw_kill_session()
 
 
-class _PatchrightEngine(_PwEngine):
-    KEY = "patchright"
-    HOME = _PW_HOME
-    LAUNCH = "_pw_launch_patchright"
-
-
-class _CloakEngine(_PwEngine):
-    KEY = "cloakbrowser"
-    HOME = _CLOAK_HOME
-    LAUNCH = "_pw_launch_cloak"
-
-
 class _MoliEngine(_PwEngine):
     """Moli differs from the other Playwright engines in two ways:
     there is no pip package to probe (the engine is a standalone
@@ -763,7 +642,7 @@ class _MoliEngine(_PwEngine):
             print(f"check: moli binary ok: {MOLI_BIN}", flush=True)
         else:
             print(f"check: moli binary MISSING at {MOLI_BIN} — "
-                  "run: bash setup.sh --moli", flush=True)
+                  "run: bash install.sh --moli", flush=True)
             rc = 1
         import importlib.util
         if importlib.util.find_spec("playwright") is not None:
@@ -795,7 +674,7 @@ class _MoliEngine(_PwEngine):
             sys.exit(2)
         if not os.path.exists(MOLI_BIN):
             log(f"FATAL: moli binary missing at {MOLI_BIN} — run: "
-                "bash setup.sh --moli", "ERROR")
+                "bash install.sh --moli", "ERROR")
             sys.exit(2)
         n = len(pw_cookies())
         return f" cookies={n} (injected at first stop)"
@@ -811,10 +690,7 @@ class _MoliEngine(_PwEngine):
 
 
 ENGINES = {
-    "lightpanda": _LightpandaEngine(),
     "camofox": _CamofoxEngine(),
-    "patchright": _PatchrightEngine(),
-    "cloakbrowser": _CloakEngine(),
     "moli": _MoliEngine(),
 }
 # The resolved adapter for this run. There is no default engine
@@ -822,7 +698,7 @@ ENGINES = {
 # anything runs, instead of silently falling back.
 ENGINE = ENGINES.get(BROWSER)
 if ENGINE is None:
-    print(f"tour: unknown browser engine {BROWSER!r} — pass --browser lightpanda|camofox|moli|patchright|cloakbrowser or set TOUR_BROWSER", file=sys.stderr)
+    print(f"tour: unknown browser engine {BROWSER!r} — pass --browser camofox|moli or set TOUR_BROWSER", file=sys.stderr)
     raise SystemExit(2)
 _CFG_ENGINE = ENGINE
 
@@ -888,21 +764,8 @@ def cfg_int(name, default):
     return cfg_int_chain([name], default)
 
 
-HOME = cfg("LIGHTPANDA_HOME", _LP_HOME_AMBIENT)
-BIN = cfg("LIGHTPANDA_BIN") or os.path.join(HOME, "lightpanda")
-if not os.path.exists(BIN):
-    BIN = shutil.which("lightpanda") or BIN
 _JAR_DEFAULT = _CFG_ENGINE.jar_default()
 JAR = cfg_chain(["TOUR_COOKIES", "LP_COOKIES"], _JAR_DEFAULT)
-ARRAY = os.path.join(HOME, ".jar-array.json")
-# Default log dir is machine-chosen (the workspace log hub on both
-# kinds); TOUR_LOG_DIR/LP_LOG_DIR still override it.
-_LOG_DIR_DEFAULT = (os.path.join(os.environ.get("REPL_HOME")
-                                 or os.path.expanduser("~"), "logs")
-                    if MACHINE == "repl"
-                    else os.path.join(os.path.expanduser("~"),
-                                      "workspace", "logs"))
-LOG_DIR = cfg_chain(["TOUR_LOG_DIR", "LP_LOG_DIR"], _LOG_DIR_DEFAULT)
 
 DWELL = cfg_int("TOUR_DWELL_S", 30)
 GAP = cfg_int("TOUR_GAP_S", 0)
@@ -925,7 +788,6 @@ CF_RESTART_WAIT_S = cfg_int("TOUR_CAMOFOX_RESTART_WAIT_S", 120)
 # single request timeout (cf_req default 300s). A stop that exceeds it
 # is a TIMEOUT failure, never a hang.
 STOP_TIMEOUT = cfg_int("TOUR_STOP_TIMEOUT_S", 0) or (POLL + DWELL + 300)
-BASE_PORT = cfg_int_chain(["TOUR_BASE_PORT", "LP_BASE_PORT"], 19401)
 MAX_ROUNDS = cfg_int_chain(["TOUR_MAX_ROUNDS", "LP_MAX_ROUNDS"], 0)
 WRITEBACK = cfg_chain(["TOUR_JAR_WRITEBACK", "LP_JAR_WRITEBACK"], "") \
     in ("1", "true", "yes")
@@ -945,12 +807,6 @@ CF_API_KEY = cfg("CAMOFOX_API_KEY", "") or None
 # launch-camofox and the tour in parallel, so the server is routinely
 # still starting when the tour first probes it.
 CF_WAIT = cfg_int("TOUR_CAMOFOX_WAIT_S", 180)
-
-# Local Playwright engines (patchright / cloakbrowser): one shared
-# headless knob; cloak's behavioural layer is opt-in (a tour only
-# opens pages — humanize matters when a flow types/clicks through).
-PW_HEADLESS = cfg("TOUR_PW_HEADLESS", "true") in ("1", "true", "yes")
-CLOAK_HUMANIZE = cfg("TOUR_CLOAK_HUMANIZE", "") in ("1", "true", "yes")
 
 # Moli engine: a CDP server (`moli serve`) driven through
 # Playwright's connect_over_cdp, like the local engines — but the
@@ -1028,40 +884,6 @@ POPUP_BOXES = ('[role="dialog"], [aria-modal="true"], dialog, '
                '[class*="modal" i]')
 
 
-# ══ Lightpanda engine ═════════════════════════════════════════════════
-# Registered as _LightpandaEngine in ENGINES (engine registry, above
-# the config block); dispatched only through the registry.
-CURRENT_SRV = None  # live lightpanda Popen, for signal cleanup
-
-
-def convert_jar():
-    """Cookie jar (browser-export or Playwright format) -> CDP cookie
-    array file for the native --cookie loader. Returns the cookie
-    count. Re-run every round so a re-imported jar is picked up
-    without a tour restart."""
-    raw = json.load(open(JAR))
-    items = raw.get("cookies", raw) if isinstance(raw, dict) else raw
-    out = []
-    for c in items:
-        if "name" not in c or "value" not in c:
-            continue
-        nc = {"name": c["name"], "value": c["value"],
-              "domain": c.get("domain", ".replit.com"),
-              "path": c.get("path", "/")}
-        if c.get("expires"):
-            try:
-                nc["expires"] = float(c["expires"])
-            except Exception:
-                pass
-        if c.get("secure") is not None:
-            nc["secure"] = bool(c["secure"])
-        if c.get("httpOnly") is not None:
-            nc["httpOnly"] = bool(c["httpOnly"])
-        out.append(nc)
-    fd = os.open(ARRAY, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(out, f)
-    return len(out)
 
 
 _WB_DISABLED = False  # set when the engine refuses cookie read-back
@@ -1071,7 +893,7 @@ def writeback_jar(cookies, name):
     """Merge cookies read back from a live session into the on-disk jar:
     freshest per (name, domain, path) wins, nothing is ever deleted, the
     write is atomic (tmp + replace, mode 600), and any error leaves the
-    jar untouched. Paired with convert_jar() re-running every round,
+    jar untouched.
     this turns the static jar into an evolving one — the session keeps
     what it earns (notably a cf_clearance) across stops, rounds and
     restarts, like a living browser profile does."""
@@ -1119,7 +941,7 @@ def writeback_jar(cookies, name):
 
 async def writeback_ctx(ctx, name):
     """Read the live context's cookies and merge them into the jar.
-    If the engine refuses the read (Lightpanda's CDP surface is
+    If the engine refuses the read (the engine's CDP surface is
     partial — Storage.setCookies already fails), disable write-back
     for this process and carry on: it must never break a tour."""
     global _WB_DISABLED
@@ -1144,23 +966,6 @@ def rss_mb(pid):
     except Exception:
         pass
     return 0
-
-
-def lightpanda_pids():
-    r = subprocess.run(["pgrep", "-f", "lightpanda serve"],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        return []
-    return [int(x) for x in r.stdout.split() if x.strip().isdigit()]
-
-
-def kill_leftovers(context):
-    for pid in lightpanda_pids():
-        log(f"leftover lightpanda pid={pid} killed ({context})", "WARN")
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except Exception:
-            pass
 
 
 def port_free(port):
@@ -1267,167 +1072,14 @@ async def lp_dismiss_popups(page, name):
     return dismissed
 
 
-async def run_stop_lightpanda(idx, url):
-    """One Lightpanda tour stop.
-    Returns (verdict, time_to_shell_s, rss_peak_mb, popups_dismissed)."""
-    global CURRENT_SRV
-    name = url.rsplit("/", 1)[-1]
-    port = BASE_PORT + idx
-    t0 = time.time()
-    rss_peak = 0
-    popups = 0
-    verdict, shell_at = "UNKNOWN", None
-
-    kill_leftovers(f"pre-stop {name}")
-    for _ in range(20):
-        if port_free(port):
-            break
-        await asyncio.sleep(0.5)
-
-    os.makedirs(LOG_DIR, exist_ok=True)
-    srvlog = open(os.path.join(LOG_DIR, f"lp-server-{name}.log"), "ab")
-    srv = subprocess.Popen(
-        [BIN, "serve", "--host", "127.0.0.1", "--port", str(port),
-         "--cookie", ARRAY],
-        stdout=srvlog, stderr=srvlog)
-    CURRENT_SRV = srv
-    log(f"stop {name}: server pid={srv.pid} port={port} url={url}")
-    try:
-        up = False
-        for _ in range(30):
-            try:
-                with urllib.request.urlopen(
-                        f"http://127.0.0.1:{port}/json/version",
-                        timeout=2) as r:
-                    r.read()
-                up = True
-                break
-            except Exception:
-                await asyncio.sleep(0.5)
-        if not up:
-            log(f"stop {name}: server HTTP never came up", "ERROR")
-            return "ERROR", None, rss_peak, popups
-
-        from playwright.async_api import async_playwright
-        async with async_playwright() as p:
-            browser = await asyncio.wait_for(
-                p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}"), 30)
-            ctx = browser.contexts[0] if browser.contexts \
-                else await browser.new_context()
-            page = await ctx.new_page()  # default CDP page is non-navigable
-            try:
-                await asyncio.wait_for(
-                    page.goto(url, wait_until="domcontentloaded"), 60)
-            except Exception as e:
-                log(f"stop {name}: goto exc {type(e).__name__} "
-                    f"{str(e)[:120]} (continuing to poll)", "WARN")
-
-            markers = shell_markers(name)
-            deadline = time.time() + POLL
-            last_title = None
-            cf_since = None
-            while time.time() < deadline:
-                try:
-                    title = await asyncio.wait_for(page.title(), 10)
-                except Exception:
-                    title = "?"
-                if title != last_title:
-                    log(f"stop {name}: title -> {title!r}", "SKIP")
-                    last_title = title
-                if isinstance(title, str) and "Just a moment" in title:
-                    if cf_since is None:
-                        cf_since = time.time()
-                    elif CF_GRACE_S and time.time() - cf_since >= CF_GRACE_S:
-                        verdict = "CF-STALL"
-                        log(f"stop {name}: CF challenge stuck "
-                            f"{CF_GRACE_S}s — failing fast, verdict=CF-STALL",
-                            "WARN")
-                        break
-                else:
-                    cf_since = None
-                rss_peak = max(rss_peak, rss_mb(srv.pid))
-                text = await body_text(page)
-                if is_wall(text):
-                    # confirm once, 5s later (camofox --fail-text discipline)
-                    await asyncio.sleep(5)
-                    text2 = await body_text(page)
-                    if is_wall(text2):
-                        verdict = "LOGGED-OUT-WALL"
-                        log(f"stop {name}: wall confirmed "
-                            f"(text len={len(text2)})", "WARN")
-                        break
-                    continue
-                hit = marker_hit(markers, text)
-                if hit:
-                    verdict, shell_at = "SHELL", time.time() - t0
-                    log(f"stop {name}: SHELL marker={hit!r} "
-                        f"textlen={len(text)} tts={shell_at:.1f}s", "OK")
-                    break
-                await asyncio.sleep(5)
-            else:
-                if last_title and "Just a moment" in last_title:
-                    verdict = "CF-STALL"
-                log(f"stop {name}: toolkit={TOOLSKIT_HEAD} poll deadline, verdict={verdict} "
-                    f"last_title={last_title!r}", "WARN")
-
-            if verdict == "SHELL":
-                # Clear blocking popups BEFORE the dwell: the
-                # workspace boots only once they are gone, so the
-                # dwell should be spent booted, not walled. A second
-                # pass runs before the post-hold sample — a popup can
-                # also appear late.
-                popups += await lp_dismiss_popups(page, name)
-                log(f"stop {name}: holding dwell={DWELL}s", "SKIP")
-                held = 0
-                while held < DWELL:
-                    step = min(20, DWELL - held)
-                    await asyncio.sleep(step)
-                    held += step
-                    rss_peak = max(rss_peak, rss_mb(srv.pid))
-                popups += await lp_dismiss_popups(page, name)
-                text = await body_text(page)
-                still = any(m in text for m in markers) \
-                    and not is_wall(text)
-                log(f"stop {name}: post-hold still-shell={still} "
-                    f"textlen={len(text)} rss_peak={rss_peak}MB",
-                    "OK" if still else "WARN")
-                if WRITEBACK:
-                    await writeback_ctx(ctx, name)
-            try:
-                await asyncio.wait_for(browser.close(), 15)
-            except Exception as e:
-                log(f"stop {name}: browser.close exc "
-                    f"{type(e).__name__} {str(e)[:120]}", "WARN")
-    except Exception as e:
-        verdict = "ERROR"
-        log(f"stop {name}: ERROR {type(e).__name__} {str(e)[:200]}",
-            "ERROR")
-    finally:
-        srv.terminate()
-        try:
-            srv.wait(timeout=5)
-        except Exception:
-            srv.kill()
-        CURRENT_SRV = None
-        srvlog.close()
-        kill_leftovers(f"post-stop {name}")
-    tts = round(shell_at, 1) if shell_at else None
-    return verdict, tts, rss_peak, popups
-
-
-# ══ local Playwright engines (patchright / cloakbrowser) ═══════════
-# A real local Chromium driven through Playwright — ONE persistent
-# browser + context per tour process, created lazily at the first
-# stop and reused by every stop and round: the camofox lesson
-# applied to a local browser (a cold session pays the full CF price
-# at stop 1; a warm one reuses its clearance). Cross-restart
-# continuity is the jar's job — TOUR_JAR_WRITEBACK merges the live
-# context's cookies back after every SHELL stop, exactly as the
-# Lightpanda engine does. The engines differ only in the launcher:
-# patchright = Playwright's own Chromium with the driver's CDP
-# leaks patched; cloakbrowser = a Chromium build with source-level
-# fingerprint patches behind a Playwright-shaped async API. Both
-# launch a persistent context on the engine's profile dir.
+# ══ local Playwright engine (moli) ═══════════════════════════════
+# Moli is driven through Playwright over CDP (`moli serve`) — ONE
+# session per tour process, created lazily at the first stop and
+# reused by every stop and round: the camofox lesson applied to a
+# local engine (a cold session pays the full CF price at stop 1; a
+# warm one reuses its clearance). Cross-restart continuity is the
+# jar's job — TOUR_JAR_WRITEBACK merges the live context's cookies
+# back after every SHELL stop.
 
 
 class _PwSession:
@@ -1491,40 +1143,6 @@ def _pw_browser_env(engine):
     return {"LD_LIBRARY_PATH": dirs + (":" + cur if cur else "")}
 
 
-async def _pw_launch_patchright(engine):
-    from patchright.async_api import async_playwright
-    pw = await async_playwright().start()
-    kw = {"headless": PW_HEADLESS}
-    env = _pw_browser_env(engine)
-    if env is not None:
-        kw["env"] = env
-    ctx = await pw.chromium.launch_persistent_context(
-        engine.profile_dir(), **kw)
-    return pw, ctx
-
-
-async def _pw_launch_cloak(engine):
-    import cloakbrowser as cloak
-    fn = getattr(cloak, "launch_persistent_context_async", None)
-    if fn is None:
-        raise RuntimeError(
-            "cloakbrowser exposes no launch_persistent_context_async "
-            "in this version — the adapter needs its async API")
-    # Pass optional kwargs only when this build's signature
-    # accepts them — the package's API surface moves between
-    # versions.
-    import inspect
-    params = inspect.signature(fn).parameters
-    kw = {"headless": PW_HEADLESS}
-    if "humanize" in params:
-        kw["humanize"] = CLOAK_HUMANIZE
-    env = _pw_browser_env(engine)
-    if env is not None and "env" in params:
-        kw["env"] = env
-    ctx = await fn(engine.profile_dir(), **kw)
-    return None, ctx
-
-
 MOLI_SERVER_PROC = None  # the `moli serve` process THIS tour spawned
 
 
@@ -1542,8 +1160,8 @@ async def _pw_launch_moli(engine):
     (`moli serve`). The server IS the browser — a from-scratch Rust
     engine whose cookies/storage persist in its own SQLite
     partitions across restarts. When the endpoint is down and
-    autostart is on, the tour spawns the server itself (the
-    patchright/cloak shape: the tour owns its browser process);
+    autostart is on, the tour spawns the server itself (the tour
+    owns its browser process);
     with TOUR_MOLI_AUTOSTART=0 a resident launcher owns it and a
     down endpoint fails the session launch, camofox-style."""
     global MOLI_SERVER_PROC
@@ -1556,7 +1174,7 @@ async def _pw_launch_moli(engine):
         if not os.path.exists(MOLI_BIN):
             raise RuntimeError(
                 f"moli binary missing at {MOLI_BIN} — run: "
-                "bash setup.sh --moli")
+                "bash install.sh --moli")
         from urllib.parse import urlparse
         port = urlparse(MOLI_CDP_URL).port or 9222
         os.makedirs(engine.HOME, exist_ok=True)
@@ -1631,8 +1249,8 @@ def pw_kill_session():
 
 
 async def run_stop_pw(idx, url, sess):
-    """One local-Playwright tour stop (patchright / cloakbrowser) —
-    the Lightpanda stop's poll/dismiss/dwell discipline, on a fresh
+    """One moli tour stop —
+    the tour's poll/dismiss/dwell discipline, on a fresh
     page of the process-wide persistent context.
     Returns (verdict, time_to_shell_s, rss_peak_mb, popups_dismissed)."""
     name = url.rsplit("/", 1)[-1]
@@ -1740,7 +1358,7 @@ async def run_stop_pw(idx, url, sess):
 # close the session. The server is a resident service owned by the
 # caller: the tour checks its health and reports ERROR, it NEVER
 # spawns it. Every request carries an explicit timeout — the sync
-# equivalent of the Lightpanda side's asyncio.wait_for discipline.
+# equivalent of the tour's asyncio.wait_for discipline.
 # Registered as _CamofoxEngine in ENGINES (engine registry, above the
 # config block); dispatched only through the registry.
 CURRENT_CF = None  # (key, session) of the live stop, for signal cleanup
@@ -1831,7 +1449,7 @@ def cf_diagnose_timeout():
                 or "refused" in str(e).lower():
             return (f"[camofox] diagnosis: connection refused on "
                     f"{CF_URL} -> the server is NOT running. Start it: "
-                    f"camofox  (or: bash setup.sh --camofox)")
+                    f"camofox  (or: bash install.sh --camofox)")
         return (f"[camofox] diagnosis: {CF_URL} did not answer /health "
                 f"({e}) -> the server process is alive but its event "
                 f"loop is blocked; restart it (kill the node server, "
@@ -1843,7 +1461,7 @@ def cf_diagnose_timeout():
 # dismiss control — while the needle itself is caller data, so no
 # site-specific strings live in this client. The dismiss control is
 # the shared whitelist (see the popup-dismissal block above the
-# Lightpanda engine): an aria-label/title matching close|dismiss, or
+# the shared helpers): an aria-label/title matching close|dismiss, or
 # an exact safe text (× / ✕ / "No thanks" / ...) — never a CTA like
 # "Upgrade" or "Keep using", which the never-regex vetoes outright.
 _CF_DISMISS_JS = """(() => {
@@ -2059,7 +1677,7 @@ def run_stop_camofox(idx, url):
             # Dismissal runs only after the page settles
             # (post-challenge), never at tab open — during the CF
             # challenge the page's dialogs do not exist yet. Same
-            # timing as the lightpanda engine: dismiss now that the
+            # timing as before: dismiss now that the
             # shell is in (the workspace boots during the dwell
             # only if the way is clear), and once more before the
             # post-hold sample for late popups.

@@ -11,14 +11,14 @@
 #                   main, and a weekly scheduled run sweeps the whole
 #                   matrix regardless of what changed.
 #   payload-checks  syntax + discovery + cited-path audit, 3 OSes. Always.
-#   xdg-absent      setup.sh --help with every XDG var unset — the
+#   xdg-absent      install.sh --help with every XDG var unset — the
 #                   "terkadang XDG tidak ada dan menyebabkan bugs" class.
 #                   Runs when shared machinery changed (or full runs).
 #   dotreplit-pin   fresh-box case: no tomlkit python and no uv on the
 #                   runner — the REPLIT_BASHRC pin must land anyway, via
 #                   the stdlib-only dotreplit.py (tests/dotreplit-pin.sh).
 #                   Same gating as xdg-absent.
-#   tool-setups     per-tool install tests: each setup.sh lane installs
+#   tool-setups     per-tool install tests: each install.sh lane installs
 #                   into an isolated root and must pass setup's own
 #                   --doctor line for that tool ("installed AND runs").
 #                   Ubuntu covers every lane; macOS covers the lanes
@@ -26,12 +26,11 @@
 #                   no install legs — the lanes target unix layout and
 #                   binaries; its coverage is the payload checks.
 #                   Excluded: --connect (needs a live tailnet auth key; its
-#                   install half is the tailscale leg), --zsh (Nix
-#                   profile lane, not a direct-binary install), and the
+#                   install half is the tailscale leg), and the
 #                   tailscale lane on macOS (upstream publishes no
 #                   user-local darwin build — the .pkg is system-wide).
 #                   Each leg restores its isolated root from an exact-key
-#                   cache (key covers every file under scripts/setup/), so
+#                   cache (key covers every file under tools/ and platform/), so
 #                   unchanged lanes skip the upstream downloads entirely —
 #                   the downloads are the flaky part (CDN 504s), the
 #                   install+doctor verification still runs every time
@@ -70,59 +69,60 @@ jobs:
         with:
           filters: |
             shared:
-              - 'scripts/setup.sh'
-              - 'scripts/setup/core.sh'
-              - 'scripts/setup/common.sh'
-              - 'scripts/setup/rc.sh'
-              - 'scripts/setup/cli.sh'
-              - 'scripts/setup/root.sh'
-              - 'scripts/setup/cleanup.sh'
-              - 'scripts/setup/doctor.sh'
-              - 'scripts/setup/fix.sh'
-              - 'scripts/setup/ui_menu.sh'
-              - 'scripts/setup/bin.sh'
-              - 'scripts/setup/profile-*.sh'
-              - 'scripts/setup/connect-tailnet.sh'
-              - 'scripts/setup/connect-tailnet-repl.sh'
-              - 'scripts/setup/hermes_chromium.sh'
+              - 'install.sh'
+              - 'platform/_common/core.sh'
+              - 'platform/*/common.sh'
+              - 'platform/_common/rc.sh'
+              - 'platform/_common/cli.sh'
+              - 'platform/_common/root.sh'
+              - 'platform/_common/cleanup.sh'
+              - 'platform/_common/doctor.sh'
+              - 'platform/_common/fix.sh'
+              - 'platform/_common/ui_menu.sh'
+              - 'platform/_common/bin.sh'
+              - 'platform/*/profile-*.sh'
+              - 'platform/_common/connect-tailnet.sh'
+              - 'platform/repl/connect-tailnet-repl.sh'
+              - 'tools/hermes_chromium.sh'
               - 'tests/tool-setup.sh'
             ci:
               - '.github/workflows/ci.yml'
             dotreplit:
               - 'tests/dotreplit-pin.sh'
             uv:
-              - 'scripts/setup/uv.sh'
+              - 'tools/uv.sh'
             node_opencode:
-              - 'scripts/setup/node_opencode.sh'
+              - 'tools/node.sh'
+              - 'tools/opencode.sh'
+              - 'tools/ollama.sh'
+              - 'tools/claude.sh'
             expose:
-              - 'scripts/setup/expose.sh'
+              - 'tools/cloudflared.sh'
+              - 'tools/tailscale.sh'
+              - 'tools/sshx.sh'
             download:
-              - 'scripts/setup/download.sh'
+              - 'tools/rclone.sh'
+              - 'tools/qbittorrent.sh'
+              - 'tools/aria2c.sh'
+              - 'tools/ffmpeg.sh'
             camofox:
-              - 'scripts/setup/camofox.sh'
+              - 'tools/camofox.sh'
             moli:
-              - 'scripts/setup/moli.sh'
+              - 'tools/moli.sh'
             tor:
-              - 'scripts/setup/tor.sh'
-            lightpanda:
-              - 'scripts/setup/lightpanda.sh'
-            llmwiki:
-              - 'scripts/setup/llm-wiki.sh'
-              - 'scripts/setup/llm-wiki/**'
+              - 'tools/tor.sh'
             android:
-              - 'scripts/setup/android.sh'
-              - 'scripts/setup/java.sh'
+              - 'tools/android.sh'
+              - 'tools/java.sh'
             java:
-              - 'scripts/setup/java.sh'
+              - 'tools/java.sh'
 
       # The lane list lives here exactly once; tool-setups consumes it as
       # a dynamic matrix. Lane -> file mapping follows the setup tree:
-      # node_opencode.sh installs node/opencode/ollama/claude/ori (and is
-      # the closest owner of the hermes lane), expose.sh installs
-      # cloudflared/tailscale/sshx, download.sh installs
+      # node/opencode/ollama/claude are one lane group (node.sh is
+      # the closest owner of the hermes lane), expose is
+      # cloudflared/tailscale/sshx, download is
       # rclone/qbt/aria2/ffmpeg, the rest are one file per lane.
-      # scripts/setup/zsh.sh is deliberately unmapped: the zsh lane has
-      # no CI leg (see header), its syntax is covered by payload-checks.
       - name: Compute lane matrix for this run
         id: scope
         run: |
@@ -135,7 +135,6 @@ jobs:
             lane ollama --ollama "Ollama:" ubuntu-latest
             lane claude --claude "Claude:" ubuntu-latest
             lane hermes --hermes "Hermes:" ubuntu-latest
-            lane ori --openrouterai "ORI:" ubuntu-latest
             lane rclone --rclone "rclone:" ubuntu-latest
             lane qbt --qbt "qBittorrent-nox:" ubuntu-latest
             lane aria2 --aria2 "aria2c:" ubuntu-latest
@@ -143,8 +142,6 @@ jobs:
             lane cloudflared --cloudflared "cloudflared:" ubuntu-latest
             lane tailscale --tailscale "tailscale:" ubuntu-latest
             lane sshx --sshx "sshx:" ubuntu-latest
-            lane lightpanda --lightpanda "Lightpanda:" ubuntu-latest
-            lane llm-wiki --llm-wiki "llm-wiki:" ubuntu-latest
             lane camofox --camofox "Camofox:" ubuntu-latest
             lane moli --moli "Moli:" ubuntu-latest
             lane tor --tor "Tor:" ubuntu-latest
@@ -167,7 +164,6 @@ jobs:
               lane ollama --ollama "Ollama:" ubuntu-latest
               lane claude --claude "Claude:" ubuntu-latest
               lane hermes --hermes "Hermes:" ubuntu-latest
-              lane ori --openrouterai "ORI:" ubuntu-latest
             fi
             if [ "${{ steps.filter.outputs.expose }}" = "true" ]; then
               lane cloudflared --cloudflared "cloudflared:" ubuntu-latest
@@ -190,12 +186,6 @@ jobs:
             fi
             if [ "${{ steps.filter.outputs.tor }}" = "true" ]; then
               lane tor --tor "Tor:" ubuntu-latest
-            fi
-            if [ "${{ steps.filter.outputs.lightpanda }}" = "true" ]; then
-              lane lightpanda --lightpanda "Lightpanda:" ubuntu-latest
-            fi
-            if [ "${{ steps.filter.outputs.llmwiki }}" = "true" ]; then
-              lane llm-wiki --llm-wiki "llm-wiki:" ubuntu-latest
             fi
             if [ "${{ steps.filter.outputs.android }}" = "true" ]; then
               lane android --android-tools "Android SDK (adb):" ubuntu-latest
@@ -246,18 +236,18 @@ jobs:
         run: |
           fail=0
           while IFS= read -r f; do bash -n "$f" || { echo "SYNTAX FAIL: $f"; fail=1; }; done \
-            < <(find scripts tests -name '*.sh' -type f)
+            < <(find scripts tools platform tests -name '*.sh' -type f)
           exit $fail
 
       - name: Node syntax (mcp server)
         shell: bash
-        run: node --check scripts/replit/mcp-server.mjs
+        run: node --check platform/repl/mcp-server.mjs
 
       - name: Python compile (cache outside the tree)
         shell: bash
         env:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
-        run: python3 -m py_compile scripts/*.py scripts/replit/*.py
+        run: python3 -m py_compile scripts/*.py platform/repl/*.py
 
       # Beacon backlog regression lived here until 7e95f3c retired beacon
       # (tests/tsbeacon-backlog.sh deleted; reporting moved into the
@@ -279,8 +269,8 @@ jobs:
 
       # The bug class the user flagged: code that reads ambient XDG vars
       # bare breaks or writes outside the tree when they are unset (some
-      # runners, some shells). The setup lanes under scripts/setup/
-      # are exempt by construction — setup.sh's preamble defines every
+      # runners, some shells). The setup lanes under tools/ and platform/
+      # are exempt by construction — install.sh's preamble defines every
       # XDG_* var before sourcing them — so this job checks the surfaces
       # that face the raw environment:
       # 1. Behavioral: replit setup --help with every XDG var unset must
@@ -297,7 +287,7 @@ jobs:
           mkdir -p "$SETUP_ROOT"
           env -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
               -u XDG_CACHE_HOME -u XDG_BIN_HOME \
-            timeout 60 bash scripts/setup.sh --machine repl --help </dev/null >/dev/null
+            timeout 60 bash install.sh --machine repl --help </dev/null >/dev/null
 
       # 2. Python payloads must never hard-subscript an XDG var
       #    (os.environ["XDG_..."] crashes when it is unset).
@@ -312,7 +302,7 @@ jobs:
       #    ambient XDG homes.
       - name: No unguarded XDG reads in standalone shell entry points
         run: |
-          files="scripts/muse/setup.sh scripts/tour.sh scripts/replit/join-lifecycle-test.sh"
+          files="install.sh scripts/tour.sh"
           if grep -nE '\\$XDG_(DATA|STATE|CONFIG|CACHE)_HOME' $files \
                | grep -vE ':[0-9]+:\\s*#' \
                | grep -vE '\\$\\{XDG_[A-Z_]+:-' \
@@ -365,13 +355,13 @@ jobs:
 
       # The payloads need bash >= 4 (associative arrays); a stock Mac
       # ships bash 3.2, so the macOS legs run under Homebrew's bash —
-      # the same remedy setup.sh's own version guard prescribes.
+      # the same remedy install.sh's own version guard prescribes.
       - name: Install modern bash (macOS legs)
         if: matrix.os == 'macos-latest'
         run: brew install bash
 
       # Exact-key only (no restore-keys): the key covers every file
-      # under scripts/setup/, so any setup change — pin or code — busts
+      # under tools/ and platform/, so any setup change — pin or code — busts
       # the cache and the lane installs fresh; an unchanged lane
       # restores its isolated root and setup's own present-checks +
       # doctor verification decide the verdict.
@@ -379,7 +369,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ws-${{ matrix.tool }}
-          key: toolsetup-v1-${{ matrix.os }}-${{ matrix.tool }}-${{ hashFiles('scripts/setup/**') }}
+          key: toolsetup-v1-${{ matrix.os }}-${{ matrix.tool }}-${{ hashFiles('tools/**', 'platform/**', 'install.sh') }}
 
       - name: Install ${{ matrix.tool }} into an isolated root and verify
         env:

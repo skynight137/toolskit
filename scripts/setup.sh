@@ -3,11 +3,11 @@
 # refactor, S4). One command surface; the machine profile does the
 # work:
 #
-#   bash setup.sh [--machine muse|repl] [profile flags...]
+#   bash setup.sh [--machine muse|repl|ibox] [profile flags...]
 #
 # --machine wins when given. Without it the machine is detected:
 # REPL_HOME set (a Replit workspace) → repl, otherwise muse.
-# Profiles: scripts/setup/profile-repl.sh, profile-muse.sh.
+# Profiles: scripts/setup/profile-repl.sh, profile-muse.sh, profile-ibox.sh.
 # Shared modules: scripts/setup/core.sh (logging/verify),
 # scripts/setup/connect-tailnet.sh (the connect engine).
 set -euo pipefail
@@ -31,5 +31,6 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 case "$MACHINE" in
   repl) exec bash "$HERE/setup/profile-repl.sh" "${ARGS[@]}" ;;
   muse) exec bash "$HERE/setup/profile-muse.sh" "${ARGS[@]}" ;;
-  *)    echo "setup: unknown --machine '$MACHINE' (want muse|repl)" >&2; exit 2 ;;
+  ibox) exec bash "$HERE/setup/profile-ibox.sh" "${ARGS[@]}" ;;
+  *)    echo "setup: unknown --machine '$MACHINE' (want muse|repl|ibox)" >&2; exit 2 ;;
 esac

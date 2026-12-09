@@ -252,6 +252,39 @@ if os.path.isdir(uroot):
 else:
     errors.append(f"user skills dir unreadable: {uroot}")
 
+# npx-installed external skills live in workspace/.agents/skills (installed
+# 2026-12-03, live-only by user order, never promoted to the repo). Same
+# frontmatter parse as custom-skills; dedup by slug (api-and-interface-design
+# exists in both trees).
+seen_slugs = {s["slug"] for s in skills}
+aroot = os.path.join(HOME, "workspace/.agents/skills")
+if os.path.isdir(aroot):
+    for d in sorted(os.listdir(aroot)):
+        if d in seen_slugs or d in SKIP:
+            continue
+        p = os.path.join(aroot, d, "SKILL.md")
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, errors="replace") as f:
+                text = f.read()
+            fm, _ = parse_frontmatter(text)
+            fld = parse_fm_fields(fm) if fm else {}
+            skills.append({
+                "slug": d,
+                "name": fld.get("name", ""),
+                "description": (fld.get("description", "") or "")[:500],
+                "version": fld.get("version", ""),
+                "source": fld.get("source", ""),
+                "tags": fld.get("_tags", []),
+                "origin": "project",
+            })
+            seen_slugs.add(d)
+        except Exception as e:
+            errors.append(f"skill agents/{d}: {e}")
+else:
+    errors.append(f"agents skills dir unreadable: {aroot}")
+
 proot = "/opt/muse/skills"
 if os.path.isdir(proot):
     for d in sorted(os.listdir(proot)):

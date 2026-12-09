@@ -8,8 +8,7 @@ import { api, type ApiResponse } from "./api";
 const FIELDS = actionFields<typeof Actions>();
 
 // Versioned in git from here on; bump GOV_VERSION on every change
-// (mirrors file-manager's FM_VERSION — footer shows it, main.tsx logs it).
-export const GOV_VERSION = "1.0.0";
+export const GOV_VERSION = "1.1.0";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
@@ -20,7 +19,8 @@ type SectionId =
   | "crons"
   | "ports"
   | "skills"
-  | "mcp";
+  | "mcp"
+  | "trash";
 
 type ViewMode = "table" | "board";
 
@@ -648,6 +648,19 @@ function SectionGuide(props: {
         CONNECTOR.md bila yaml tidak ada).
       </p>
     ),
+    trash: (
+      <p>
+        Isi trash VM di ~/.local/share/Trash/hatch — dibaca live dari
+        disk pada setiap pemuatan panel (bukan snapshot scan), jadi
+        entri yang dibuang / di-restore / kedaluwarsa di luar panel
+        langsung tampil apa adanya. ORIGINAL PATH = lokasi asal sebelum
+        dibuang, DIHAPUS = waktu masuk trash, EXPIRY = batas simpan
+        (entri aktif otomatis kedaluwarsa melewati tanggal itu), STATUS
+        = active (masih bisa di-restore), restored (sudah dikembalikan),
+        atau expired (sudah lewat expiry, payload tidak bisa
+        dikembalikan). Angka di menu TRASH adalah jumlah entri aktif.
+      </p>
+    ),
   };
 
   const helpBody: Record<SectionId, ReactNode> = {
@@ -745,6 +758,19 @@ function SectionGuide(props: {
         lihat penuh di overlay.
       </p>
     ),
+    trash: (
+      <p>
+        Restore mengembalikan entri aktif ke ORIGINAL PATH-nya; bila di
+        lokasi itu sudah ada file/dir lain, hasil restore diberi akhiran
+        "-restored" — tidak pernah menimpa yang sudah ada. Hapus
+        permanen menghapus entri dari disk untuk selamanya (tidak bisa
+        di-undo) dan selalu minta konfirmasi dengan path asal ditampilkan
+        dulu. Saring per status lewat chip Semua / Aktif / Restored /
+        Expired di atas daftar; pencarian mencakup path, status, dan
+        trash_id. Klik header kolom untuk mengurutkan; path panjang di
+        tabel dipotong satu baris — klik untuk lihat penuh di overlay.
+      </p>
+    ),
   };
 
   return (
@@ -753,17 +779,16 @@ function SectionGuide(props: {
         <>
           <GuideH>PANEL</GuideH>
           <p>
-            Data diperbarui oleh cron governance-sync tiap 30 menit —
-            cron menulis scan snapshot, dan tab HOOKS membaca snapshot
-            itu (bukan live state). Tombol Refresh menjalankan scan yang
-            sama sekarang, langsung di host tanpa agent (biasanya selesai
-            dalam hitungan detik), untuk semua section (SERVICE, HOOKS,
-            CRON, PORT, SKILLS, MCP) dan membaca ulang KANBAN — data baru
-            tampil begitu snapshot masuk. Scan yang menggantung tanpa
-            hasil otomatis dianggap gagal setelah 3 menit (tidak
-            menggantung selamanya), dan kontrol service scope user
-            menghidupkan kembali user manager (user@0) lewat keeper bila
-            sedang down · snapshot terakhir:{" "}
+            Data diperbarui oleh cron terjadwal tiap 30 menit — cron
+            memicu scan snapshot untuk semua section. Tombol Refresh
+            menjalankan scan yang sama sekarang, langsung di host tanpa
+            agent (biasanya selesai dalam hitungan detik), untuk semua
+            section (SERVICE, HOOKS, CRON, PORT, SKILLS, MCP) dan membaca
+            ulang KANBAN — data baru tampil begitu snapshot masuk.
+            Scan yang menggantung tanpa hasil otomatis dianggap gagal
+            setelah 3 menit (tidak menggantung selamanya), dan kontrol
+            service scope user menghidupkan kembali user manager (user@0)
+            lewat keeper bila sedang down · snapshot terakhir:{" "}
             {fmtRefresh(props.refreshedAt)}.
           </p>
           <GuideH>{label}</GuideH>
@@ -877,7 +902,7 @@ function Pager(props: {
   const btnCls =
     "border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40";
   const activeCls =
-    "px-3 py-2 text-sm font-bold text-black border border-[var(--accent)]";
+    "px-3 py-2 text-sm font-bold text-[var(--on-accent)] border border-[var(--accent)]";
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <p className="font-data text-xs text-[var(--dim)]" aria-live="polite">
@@ -948,6 +973,7 @@ const SECTIONS: { id: SectionId; label: string; short: string }[] = [
   { id: "ports", label: "PORT", short: "PT" },
   { id: "skills", label: "SKILLS", short: "SK" },
   { id: "mcp", label: "MCP", short: "MC" },
+  { id: "trash", label: "TRASH", short: "TR" },
 ];
 
 /**
@@ -971,6 +997,7 @@ const SECTION_SEARCH: Record<
     placeholder: "cari slug / nama / deskripsi / tag…",
   },
   mcp: { label: "Cari MCP / connector", placeholder: "cari connector…" },
+  trash: { label: "Cari trash", placeholder: "cari path / status / trash_id…" },
 };
 
 function statusChip(status: Approval["status"]) {
@@ -2735,7 +2762,7 @@ function EmptySnapshot({ what }: { what: string }) {
     >
       <p className="text-sm text-[var(--dim)]">
         Belum ada snapshot {what}. Data Governance diperbarui otomatis tiap
-        30 menit oleh cron governance-sync — snapshot berikutnya muncul di sini
+        30 menit oleh cron terjadwal — snapshot berikutnya muncul di sini
         tanpa perlu scan manual.
       </p>
     </div>
@@ -3722,6 +3749,423 @@ function McpSection({
   );
 }
 
+/* ---------------- TRASH (trash VM, dibaca live dari disk) ---------------- */
+
+type TrashRow = State["trash"][number];
+type TrashStatusFilter = "all" | "active" | "restored" | "expired";
+
+function trashItemName(t: TrashRow): string {
+  const parts = t.originalPath.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? t.originalPath ?? t.trashId;
+}
+
+function trashStatusChip(status: string) {
+  const map: Record<string, { label: string; cls: string }> = {
+    active: { label: "ACTIVE", cls: "border-[var(--go)] text-[var(--go)]" },
+    restored: { label: "RESTORED", cls: "border-[var(--info)] text-[var(--info)]" },
+    expired: { label: "EXPIRED", cls: "border-[var(--dim)] text-[var(--dim)]" },
+  };
+  const m = map[status] ?? {
+    label: (status || "?").toUpperCase(),
+    cls: "border-[var(--dim)] text-[var(--dim)]",
+  };
+  return (
+    <span
+      className={`font-data inline-block border px-1.5 py-0.5 text-[11px] font-semibold tracking-wide ${m.cls}`}
+      style={{ borderRadius: 3 }}
+    >
+      {m.label}
+    </span>
+  );
+}
+
+/** Sisa hari menuju expiry untuk entri aktif; null bila bukan aktif / tanggal rusak. */
+function trashExpiryNote(t: TrashRow): { text: string; cls: string } | null {
+  if (t.status !== "active") return null;
+  const ms = new Date(t.expiryDate).getTime() - Date.now();
+  if (Number.isNaN(ms)) return null;
+  const days = Math.ceil(ms / 86_400_000);
+  if (days < 0)
+    return { text: "lewat expiry", cls: "font-semibold text-[var(--stop)]" };
+  if (days === 0)
+    return { text: "expiry hari ini", cls: "font-semibold text-[var(--stop)]" };
+  if (days <= 3)
+    return {
+      text: `${days} hari lagi`,
+      cls: "font-semibold text-[var(--accent-ink)]",
+    };
+  return { text: `${days} hari lagi`, cls: "text-[var(--dim)]" };
+}
+
+function TrashSection({
+  state,
+  tools,
+}: {
+  state: State;
+  tools: SectionTools;
+}) {
+  const queryClient = useQueryClient();
+  const { q, view } = tools;
+  const { sort, toggle: toggleSort } = useSortState();
+  const [statusFilter, setStatusFilter] = useState<TrashStatusFilter>("all");
+  const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<TrashRow | null>(null);
+  const invalidate = () =>
+    void queryClient.invalidateQueries({ queryKey: ["gov-state"] });
+  const restore = useMutation({
+    mutationFn: async (args: { trashId: string }) =>
+      await api.restoreTrash(args),
+    onSuccess: (res) => {
+      setMsg({
+        text:
+          res.restoredPath === res.originalPath
+            ? `Restore berhasil: ${res.originalPath}`
+            : `Restore berhasil: ${res.originalPath} → ${res.restoredPath} (lokasi asal sudah terisi, diberi akhiran -restored).`,
+        error: false,
+      });
+      invalidate();
+    },
+    onError: (e) =>
+      setMsg({
+        text: `Restore gagal: ${e instanceof Error ? e.message : String(e)}`,
+        error: true,
+      }),
+  });
+  const remove = useMutation({
+    mutationFn: async (args: { trashId: string }) =>
+      await api.deleteTrash(args),
+    onSuccess: (res) => {
+      setConfirmDelete(null);
+      setMsg({
+        text: `Hapus permanen berhasil: ${res.originalPath || res.trashId}`,
+        error: false,
+      });
+      invalidate();
+    },
+    onError: (e) => {
+      setConfirmDelete(null);
+      setMsg({
+        text: `Hapus permanen gagal: ${e instanceof Error ? e.message : String(e)}`,
+        error: true,
+      });
+    },
+  });
+  const busyId = restore.isPending
+    ? restore.variables?.trashId
+    : remove.isPending
+      ? remove.variables?.trashId
+      : undefined;
+  const counts = {
+    active: state.trash.filter((t) => t.status === "active").length,
+    restored: state.trash.filter((t) => t.status === "restored").length,
+    expired: state.trash.filter((t) => t.status === "expired").length,
+  };
+  const filtered = state.trash.filter(
+    (t) =>
+      (statusFilter === "all" || t.status === statusFilter) &&
+      (!q ||
+        `${trashItemName(t)} ${t.originalPath} ${t.status} ${t.trashId}`
+          .toLowerCase()
+          .includes(q.toLowerCase())),
+  );
+  const rows = sortRows(filtered, sort, {
+    item: (t) => trashItemName(t),
+    path: (t) => t.originalPath,
+    deleted: (t) => t.deletionDate,
+    expiry: (t) => t.expiryDate,
+    status: (t) => t.status,
+  });
+  const pager = usePagedRows(rows, [
+    q,
+    statusFilter,
+    sort ? `${sort.key}:${sort.dir}` : "",
+  ]);
+
+  const actionBtns = (t: TrashRow) => {
+    const busy = busyId === t.trashId;
+    const btnCls =
+      "font-data border px-2 py-1 text-[11px] font-semibold tracking-wide disabled:cursor-not-allowed disabled:opacity-40";
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {t.status === "active" && (
+          <button
+            type="button"
+            disabled={busyId !== undefined}
+            onClick={() => restore.mutate({ trashId: t.trashId })}
+            aria-label={`Restore ${t.originalPath} dari trash`}
+            className={`${btnCls} border-[var(--go)] text-[var(--go)]`}
+            style={{ borderRadius: "var(--radius)" }}
+          >
+            {busy && restore.isPending ? "…" : "RESTORE"}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busyId !== undefined}
+          onClick={() => setConfirmDelete(t)}
+          aria-label={`Hapus permanen ${t.originalPath} dari trash`}
+          className={`${btnCls} border-[var(--stop)] text-[var(--stop)]`}
+          style={{ borderRadius: "var(--radius)" }}
+        >
+          {busy && remove.isPending ? "…" : "HAPUS PERMANEN"}
+        </button>
+      </div>
+    );
+  };
+
+  const filterChips: { id: TrashStatusFilter; label: string; n: number }[] = [
+    { id: "all", label: "Semua", n: state.trash.length },
+    { id: "active", label: "Aktif", n: counts.active },
+    { id: "restored", label: "Restored", n: counts.restored },
+    { id: "expired", label: "Expired", n: counts.expired },
+  ];
+
+  return (
+    <div>
+      <p className="font-data text-xs text-[var(--dim)]">
+        {rows.length} dari {state.trash.length} entri · {counts.active} aktif
+        · {counts.restored} restored · {counts.expired} expired
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Saring status trash">
+        {filterChips.map((c) => {
+          const active = statusFilter === c.id;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setStatusFilter(c.id)}
+              aria-pressed={active}
+              aria-label={`Saring trash: ${c.label}`}
+              className="font-data border px-2.5 py-1 text-[11px] font-semibold tracking-wide"
+              style={{
+                borderRadius: "var(--radius)",
+                borderColor: active ? "var(--accent)" : "var(--border)",
+                background: active ? "var(--surface2)" : "var(--surface)",
+                color: active ? "var(--text)" : "var(--dim)",
+              }}
+            >
+              {c.label} ({c.n})
+            </button>
+          );
+        })}
+      </div>
+      {msg && (
+        <p
+          role={msg.error ? "alert" : "status"}
+          className="mt-2 border px-3 py-2 text-xs"
+          style={{
+            borderRadius: "var(--radius)",
+            borderColor: msg.error ? "var(--stop)" : "var(--go)",
+            color: msg.error ? "var(--stop)" : "var(--go)",
+          }}
+        >
+          {msg.text}
+        </p>
+      )}
+      {state.trashError ? (
+        <div
+          className="mt-3 border border-[var(--stop)] p-6 text-center"
+          style={{ borderRadius: "var(--radius)" }}
+        >
+          <p className="text-sm text-[var(--stop)]">{state.trashError}</p>
+        </div>
+      ) : state.trash.length === 0 ? (
+        <div
+          className="mt-3 border border-dashed border-[var(--border)] p-6 text-center"
+          style={{ borderRadius: "var(--radius)" }}
+        >
+          <p className="text-sm text-[var(--dim)]">
+            Trash kosong — tidak ada entri di ~/.local/share/Trash/hatch.
+          </p>
+        </div>
+      ) : view === "table" ? (
+        <div className={tableScrollCls}>
+          <table className={tableCompactCls}>
+            <thead>
+              <tr className="border-b-2 border-[var(--border)]">
+                <SortTh label="ITEM" sortKey="item" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="ORIGINAL PATH" sortKey="path" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="DIHAPUS" sortKey="deleted" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="EXPIRY" sortKey="expiry" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="STATUS" sortKey="status" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <th className={thCompact}>ACTION</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pager.paged.map((t) => {
+                const note = trashExpiryNote(t);
+                return (
+                  <tr key={t.trashId} className="border-b border-[var(--border)]">
+                    <td className={`${tdTrunc} min-w-36 max-w-72`}>
+                      <span className="font-data font-semibold">{trashItemName(t)}</span>
+                      <span className="font-data block truncate text-[10px] text-[var(--dim)]" title={t.trashId}>
+                        {t.trashId}
+                      </span>
+                    </td>
+                    <td className={`${tdTrunc} max-w-xs text-[var(--dim)]`}>
+                      <TruncText text={t.originalPath} label={`Original path ${trashItemName(t)}`} lines={1} mono />
+                    </td>
+                    <td className={`${tdCompact} font-data`}>{fmtRefresh(t.deletionDate)}</td>
+                    <td className={`${tdCompact} font-data`}>
+                      {fmtRefresh(t.expiryDate)}
+                      {note && <span className={`block text-[10px] ${note.cls}`}>{note.text}</span>}
+                    </td>
+                    <td className={tdCompact}>{trashStatusChip(t.status)}</td>
+                    <td className={tdCompact}>{actionBtns(t)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 && (
+            <p className="py-6 text-center text-sm text-[var(--dim)]">Tidak ada entri trash yang cocok.</p>
+          )}
+        </div>
+      ) : (
+        <div className={boardGridCls}>
+          {pager.paged.map((t) => {
+            const note = trashExpiryNote(t);
+            return (
+              <div key={t.trashId} className={boardCardCls} style={{ borderRadius: "var(--radius)" }}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-data font-bold">{trashItemName(t)}</span>
+                  {trashStatusChip(t.status)}
+                </div>
+                <p className="font-data mt-2 break-all text-[11px] text-[var(--dim)]">{t.originalPath}</p>
+                <div className="font-data mt-2 grid grid-cols-1 gap-y-1 text-[11px] text-[var(--dim)]">
+                  <span>dihapus: {fmtRefresh(t.deletionDate)}</span>
+                  <span>
+                    expiry: {fmtRefresh(t.expiryDate)}
+                    {note && <span className={note.cls}> · {note.text}</span>}
+                  </span>
+                  <span className="break-all">trash_id: {t.trashId}</span>
+                </div>
+                <div className="mt-3">{actionBtns(t)}</div>
+              </div>
+            );
+          })}
+          {rows.length === 0 && (
+            <p className="py-6 text-center text-sm text-[var(--dim)] sm:col-span-2 xl:col-span-3">
+              Tidak ada entri trash yang cocok.
+            </p>
+          )}
+        </div>
+      )}
+      <Pager
+        total={pager.total}
+        page={pager.page}
+        totalPages={pager.totalPages}
+        rangeStart={pager.rangeStart}
+        rangeEnd={pager.rangeEnd}
+        hasPrev={pager.hasPrev}
+        hasNext={pager.hasNext}
+        onPrev={pager.goPrev}
+        onNext={pager.goNext}
+        onGoToPage={pager.goToPage}
+      />
+      {confirmDelete && (
+        <TrashDeleteConfirm
+          entry={confirmDelete}
+          busy={remove.isPending}
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => remove.mutate({ trashId: confirmDelete.trashId })}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Konfirmasi hapus permanen trash: path asal + trash_id ditampilkan
+ * penuh sebelum aksi destruktif jalan (aturan rm operator — path harus
+ * terlihat eksplisit). Pola overlay sama dengan TextOverlay/InfoOverlay.
+ */
+function TrashDeleteConfirm(props: {
+  entry: TrashRow;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") props.onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const t = props.entry;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
+      role="alertdialog"
+      aria-modal="true"
+      aria-label={`Konfirmasi hapus permanen ${t.originalPath}`}
+    >
+      <button
+        type="button"
+        aria-label="Batal hapus permanen"
+        className="absolute inset-0 min-h-0 bg-black/60"
+        onClick={props.onCancel}
+      />
+      <div
+        className="relative flex max-h-[85vh] w-full max-w-2xl flex-col border border-[var(--stop)] bg-[var(--surface)] shadow-2xl"
+        style={{ borderRadius: "var(--radius)" }}
+      >
+        <div className="flex items-start gap-3 border-b border-[var(--border)] px-4 py-3">
+          <p className="font-data min-w-0 flex-1 break-words text-xs font-bold tracking-widest text-[var(--stop)]">
+            HAPUS PERMANEN DARI TRASH?
+          </p>
+          <button
+            type="button"
+            onClick={props.onCancel}
+            aria-label="Tutup"
+            className="flex shrink-0 items-center justify-center border border-[var(--border)] px-2 py-1 text-[var(--dim)]"
+            style={{ borderRadius: "var(--radius)" }}
+          >
+            <X size={15} aria-hidden />
+          </button>
+        </div>
+        <div className="space-y-3 overflow-y-auto px-4 py-3 text-sm leading-relaxed text-[var(--text)]">
+          <p>
+            Entri ini akan dihapus dari disk untuk selamanya — tidak bisa
+            di-restore lagi sesudahnya.
+          </p>
+          <div className="font-data space-y-1 break-all text-xs text-[var(--dim)]">
+            <p>original_path: {t.originalPath}</p>
+            <p>trash_id: {t.trashId}</p>
+            <p>
+              status: {t.status} · dihapus {fmtRefresh(t.deletionDate)} ·
+              expiry {fmtRefresh(t.expiryDate)}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] px-4 py-3">
+          <button
+            type="button"
+            onClick={props.onCancel}
+            disabled={props.busy}
+            className="border border-[var(--border)] bg-[var(--surface2)] px-3 py-2 text-sm font-medium disabled:opacity-40"
+            style={{ borderRadius: "var(--radius)" }}
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={props.onConfirm}
+            disabled={props.busy}
+            aria-label={`Ya, hapus permanen ${t.originalPath}`}
+            className="border border-[var(--stop)] px-3 py-2 text-sm font-bold text-[var(--stop)] disabled:opacity-40"
+            style={{ borderRadius: "var(--radius)" }}
+          >
+            {props.busy ? "Menghapus…" : "Ya, hapus permanen"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ---------------- Shell ---------------- */
 
 export function App() {
@@ -3745,6 +4189,7 @@ export function App() {
     ports: { q: "", view: "table" },
     skills: { q: "", view: "board" },
     mcp: { q: "", view: "board" },
+    trash: { q: "", view: "table" },
   });
   const activeTools: SectionTools = {
     q: toolState[section].q,
@@ -3903,6 +4348,11 @@ export function App() {
     ports: data ? data.ports.length : null,
     skills: data ? data.skills.length : null,
     mcp: data ? data.mcpServers.length : null,
+    // Badge TRASH = entri aktif (yang masih bisa di-restore), bukan
+    // total termasuk husk restored/expired.
+    trash: data
+      ? data.trash.filter((t) => t.status === "active").length
+      : null,
   };
   const pendingApprovals = data
     ? data.approvals.filter((a) => a.status === "pending").length
@@ -3938,7 +4388,7 @@ export function App() {
                   : "var(--bg)",
               color:
                 s.id === "approvals" && pendingApprovals > 0
-                  ? "#101014"
+                  ? "var(--on-accent)"
                   : "var(--dim)",
               border:
                 s.id === "approvals" && pendingApprovals > 0
@@ -4079,8 +4529,10 @@ export function App() {
             {data && section === "ports" && <PortsSection state={data} tools={activeTools} />}
             {data && section === "skills" && <SkillsSection state={data} tools={activeTools} />}
             {data && section === "mcp" && <McpSection state={data} tools={activeTools} />}
+            {data && section === "trash" && <TrashSection state={data} tools={activeTools} />}
           </div>
-          <footer className="mt-6 border-t border-[var(--border)] pt-3 text-center text-[11px] text-[var(--dim)]">
+
+          <footer className="font-data mt-8 text-center text-[11px] text-[var(--dim)]">
             governance v{GOV_VERSION}
           </footer>
       </main>

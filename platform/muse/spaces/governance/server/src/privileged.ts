@@ -28,6 +28,24 @@
 // dropped them took ~3 minutes, and the panel kept showing the
 // previous snapshot the whole time.
 //
+// listTrash / restoreTrash / deleteTrash are the VM trash bridge
+// (operator, 2026-12-09: "trash di vm ini bisa di list? … masukkan ke
+// governance dg action restore|permanent delete"). The trash store is
+// ~/.local/share/Trash/hatch/<trash_id>/ with a .trashinfo metadata
+// file (trash_id / original_path / deletion_date / expiry_date /
+// status active|restored|expired / top_level_entries) and the payload
+// under files/. The list is read LIVE from disk on every panel load —
+// like listUnitFiles, never a scan snapshot — so an entry trashed,
+// restored, or expired outside the panel shows its real state on the
+// next load. Restore moves the payload back to original_path (on a
+// name collision the destination gets a "-restored" suffix, mirroring
+// the platform trash restore observed in restored entries), then
+// stamps status="restored" + restored_at/restored_path into
+// .trashinfo. Permanent delete removes the whole entry dir. Both
+// write paths validate the trash_id shape strictly and resolve the
+// entry dir inside the trash root before touching anything; restore
+// only accepts status="active" entries.
+//
 // scanHost is the whole governance scan, run deterministically on the
 // host: unit files + batched systemctl state for services, the hook
 // definition JSONs, live `ss -tulnp` sockets for ports, SKILL.md
@@ -41,9 +59,19 @@
 // applyScan path the agent task used.
 
 import { execFile } from "node:child_process";
-import { readFile, readdir, stat } from "node:fs/promises";
+import {
+cp,
+lstat,
+mkdir,
+readFile,
+readdir,
+rename,
+rm,
+stat,
+writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import {
 definePrivilegedContracts,
@@ -107,6 +135,59 @@ export const privileged = definePrivilegedContracts({
     }),
     capabilities: ["fs.read"],
     timeoutMs: 15000,
+  },
+  listTrash: {
+    request: z.object({}),
+    response: z.object({
+      // Every entry in ~/.local/share/Trash/hatch, newest deletion
+      // first, read live from each entry's .trashinfo.
+      entries: z.array(
+        z.object({
+          trashId: z.string(),
+          originalPath: z.string(),
+          deletionDate: z.string(),
+          expiryDate: z.string(),
+          // 'active' | 'restored' | 'expired' (verbatim from .trashinfo).
+          status: z.string(),
+          topLevelEntries: z.array(z.string()),
+        }),
+      ),
+      // '' when the trash root was read; otherwise why it could not be
+      // (entries is [] then — the panel shows the error, not a fake
+      // empty trash).
+      error: z.string(),
+    }),
+    capabilities: ["fs.read"],
+    timeoutMs: 30000,
+  },
+  restoreTrash: {
+    request: z.object({
+      trashId: z.string().min(1).max(100),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      originalPath: z.string(),
+      // Where the payload actually landed (originalPath, or with a
+      // "-restored" suffix when the destination already existed).
+      restoredPath: z.string(),
+      error: z.string(),
+    }),
+    capabilities: ["fs.read", "fs.write"],
+    // Rename on the same filesystem is instant; the headroom covers a
+    // cross-device copy fallback for a large payload.
+    timeoutMs: 180000,
+  },
+  deleteTrash: {
+    request: z.object({
+      trashId: z.string().min(1).max(100),
+    }),
+    response: z.object({
+      ok: z.boolean(),
+      originalPath: z.string(),
+      error: z.string(),
+    }),
+    capabilities: ["fs.read", "fs.write"],
+    timeoutMs: 180000,
   },
   scanHost: {
     request: z.object({}),
@@ -298,6 +379,132 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
     ]);
     return { user, system };
   },
+  async listTrash() {
+    const root = await trashRoot();
+    let names: string[];
+    try {
+      names = await readdir(root);
+    } catch (e) {
+      return {
+        entries: [],
+        error: `Direktori trash tidak bisa dibaca (${root}): ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+    const ids = names.filter((n) => TRASH_ID_RE.test(n)).slice(0, 1000);
+    const entries = (
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const info = parseTrashInfo(
+              await readFile(join(root, id, ".trashinfo"), "utf8"),
+            );
+            return {
+              trashId: id,
+              originalPath: info.originalPath,
+              deletionDate: info.deletionDate,
+              expiryDate: info.expiryDate,
+              status: info.status,
+              topLevelEntries: info.topLevelEntries,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      )
+    ).filter((e) => e !== null);
+    entries.sort((a, b) => b.deletionDate.localeCompare(a.deletionDate));
+    return { entries, error: "" };
+  },
+  async restoreTrash(args) {
+    const fail = (error: string, originalPath = "") => ({
+      ok: false,
+      originalPath,
+      restoredPath: "",
+      error,
+    });
+    const found = await resolveTrashEntry(args.trashId);
+    if (!found.ok) return fail(found.error);
+    const { dir, info } = found;
+    if (info.status !== "active") {
+      return fail(
+        `Entri trash ${args.trashId} berstatus "${info.status || "tidak diketahui"}" — hanya entri aktif yang bisa di-restore.`,
+        info.originalPath,
+      );
+    }
+    const names = info.topLevelEntries.filter(
+      (n) => n !== "" && n !== "." && n !== ".." && !n.includes("/"),
+    );
+    if (names.length === 0 || !info.originalPath) {
+      return fail(
+        `Metadata entri trash ${args.trashId} tidak lengkap (original_path / top_level_entries kosong) — restore dibatalkan.`,
+        info.originalPath,
+      );
+    }
+    // Single payload (every real entry): back to original_path exactly.
+    // Multiple payloads: back into original_path's parent dir by name.
+    const single = names.length === 1;
+    let restoredPath = single ? info.originalPath : dirname(info.originalPath);
+    try {
+      for (const name of names) {
+        const src = join(dir, "files", name);
+        await lstat(src);
+        const wanted = single
+          ? info.originalPath
+          : join(dirname(info.originalPath), name);
+        const dest = await uniqueRestoreDest(wanted);
+        await mkdir(dirname(dest), { recursive: true });
+        try {
+          await rename(src, dest);
+        } catch (e) {
+          if ((e as { code?: string }).code !== "EXDEV") throw e;
+          await cp(src, dest, { recursive: true });
+          await rm(src, { recursive: true, force: true });
+        }
+        if (single) restoredPath = dest;
+      }
+    } catch (e) {
+      return fail(
+        `Restore ${args.trashId} gagal: ${e instanceof Error ? e.message : String(e)}`,
+        info.originalPath,
+      );
+    }
+    // Stamp the metadata the way the platform restore does: status
+    // flips to "restored" and restored_at/restored_path are appended;
+    // every other .trashinfo line stays verbatim.
+    try {
+      const infoPath = join(dir, ".trashinfo");
+      const raw = await readFile(infoPath, "utf8");
+      const stamped =
+        raw.replace(/^status\s*=.*$/m, 'status = "restored"') +
+        (raw.endsWith("\n") ? "" : "\n") +
+        `restored_at = ${JSON.stringify(new Date().toISOString())}\n` +
+        `restored_path = ${JSON.stringify(restoredPath)}\n`;
+      await writeFile(infoPath, stamped, "utf8");
+    } catch {
+      // The payload is already back in place; a metadata stamp failure
+      // must not report the restore itself as failed.
+    }
+    return {
+      ok: true,
+      originalPath: info.originalPath,
+      restoredPath,
+      error: "",
+    };
+  },
+  async deleteTrash(args) {
+    const found = await resolveTrashEntry(args.trashId);
+    if (!found.ok) return { ok: false, originalPath: "", error: found.error };
+    try {
+      await rm(found.dir, { recursive: true, force: false });
+    } catch (e) {
+      return {
+        ok: false,
+        originalPath: found.info.originalPath,
+        error: `Hapus permanen ${args.trashId} gagal: ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+    return { ok: true, originalPath: found.info.originalPath, error: "" };
+  },
   async scanHost() {
     return scanHostSnapshot();
   },
@@ -471,6 +678,132 @@ async function pickHomeDir(rel: string): Promise<string> {
     return primary;
   } catch {
     return join("/home/hatch", rel);
+  }
+}
+
+/* ---------------- VM trash (~/.local/share/Trash/hatch) ---------------- */
+
+/** trash_id shape: YYYYMMDD-HHMMSS-<32 hex>. Anything else is refused. */
+const TRASH_ID_RE = /^\d{8}-\d{6}-[0-9a-f]{32}$/;
+
+async function trashRoot(): Promise<string> {
+  return pickHomeDir(".local/share/Trash/hatch");
+}
+
+type TrashInfo = {
+  originalPath: string;
+  deletionDate: string;
+  expiryDate: string;
+  status: string;
+  topLevelEntries: string[];
+};
+
+/**
+ * Parses a .trashinfo file: `key = "value"` scalars plus the
+ * `top_level_entries = ["name", …]` array. Values are JSON-shaped, so
+ * JSON.parse handles quoting/escapes; anything unparsable falls back
+ * to the raw text with one layer of quotes stripped.
+ */
+function parseTrashInfo(text: string): TrashInfo {
+  const scalar = (key: string): string => {
+    const m = new RegExp(`^${key}\\s*=\\s*(.*)$`, "m").exec(text);
+    if (!m) return "";
+    const raw = (m[1] ?? "").trim();
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return typeof parsed === "string" ? parsed : raw;
+    } catch {
+      return raw.replace(/^"|"$/g, "");
+    }
+  };
+  let topLevelEntries: string[] = [];
+  const arr = /^top_level_entries\s*=\s*(\[.*\])\s*$/m.exec(text);
+  if (arr) {
+    try {
+      const parsed: unknown = JSON.parse(arr[1] ?? "[]");
+      if (Array.isArray(parsed)) {
+        topLevelEntries = parsed.filter(
+          (v): v is string => typeof v === "string",
+        );
+      }
+    } catch {
+      topLevelEntries = [];
+    }
+  }
+  return {
+    originalPath: scalar("original_path"),
+    deletionDate: scalar("deletion_date"),
+    expiryDate: scalar("expiry_date"),
+    status: scalar("status"),
+    topLevelEntries,
+  };
+}
+
+/**
+ * Resolves a trash_id to its entry dir + parsed metadata, refusing
+ * anything that is not a well-formed id landing directly inside the
+ * trash root. A missing .trashinfo yields empty metadata (the dir is
+ * still a trash husk the operator may permanently delete; restore
+ * refuses it on the incomplete-metadata check).
+ */
+async function resolveTrashEntry(
+  trashId: string,
+): Promise<
+  | { ok: true; dir: string; info: TrashInfo }
+  | { ok: false; error: string }
+> {
+  if (!TRASH_ID_RE.test(trashId)) {
+    return { ok: false, error: `trash_id tidak valid: ${trashId}` };
+  }
+  const root = resolve(await trashRoot());
+  const dir = resolve(root, trashId);
+  if (dirname(dir) !== root) {
+    return { ok: false, error: `trash_id di luar direktori trash: ${trashId}` };
+  }
+  try {
+    await stat(dir);
+  } catch {
+    return {
+      ok: false,
+      error: `Entri trash ${trashId} tidak ditemukan (mungkin sudah di-restore / dihapus / kedaluwarsa).`,
+    };
+  }
+  let info: TrashInfo = {
+    originalPath: "",
+    deletionDate: "",
+    expiryDate: "",
+    status: "",
+    topLevelEntries: [],
+  };
+  try {
+    info = parseTrashInfo(await readFile(join(dir, ".trashinfo"), "utf8"));
+  } catch {
+    // Metadata husk without .trashinfo — see docstring.
+  }
+  return { ok: true, dir, info };
+}
+
+/**
+ * First free restore destination: the wanted path itself, else with a
+ * "-restored" suffix (then "-restored-2", …) — the platform trash
+ * restore renames on collision instead of overwriting, and the panel
+ * mirrors it so restore never clobbers a live file.
+ */
+async function uniqueRestoreDest(wanted: string): Promise<string> {
+  const taken = async (p: string): Promise<boolean> => {
+    try {
+      await lstat(p);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!(await taken(wanted))) return wanted;
+  const suffixed = `${wanted}-restored`;
+  if (!(await taken(suffixed))) return suffixed;
+  for (let n = 2; ; n++) {
+    const candidate = `${wanted}-restored-${n}`;
+    if (!(await taken(candidate))) return candidate;
   }
 }
 

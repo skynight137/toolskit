@@ -1,7 +1,7 @@
 {
-  "runtime": "typescript",
-  "platformVersion": 31,
   "entry": "client/dist/index.html",
   "name": "Governance",
+  "platformVersion": 33,
+  "runtime": "typescript",
   "slug": "governance"
 }

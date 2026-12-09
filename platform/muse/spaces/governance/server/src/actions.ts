@@ -66,6 +66,18 @@
 // /root/.config/systemd unit-config link, and user@0; a systemd timer
 // on the box runs it every minute) and only reports the manager down
 // when it is still down after the keeper ran.
+// TRASH (2026-12-09): the VM trash (~/.local/share/Trash/hatch) is a
+// panel section with restore / permanent-delete actions. Like service
+// existence, the trash list is a live filesystem fact: getState reads
+// every entry's .trashinfo through the privileged listTrash bridge on
+// each load (never a scan snapshot, never stored in the panel DB), so
+// entries trashed/restored/expired outside the panel show their real
+// state immediately. restoreTrash / deleteTrash take only a trash_id;
+// the bridge validates its shape, resolves it inside the trash root,
+// and (restore) only accepts status="active" entries, renaming the
+// destination with a "-restored" suffix on collision instead of
+// overwriting. A trash read failure surfaces as trashError with an
+// empty list — it never blanks the rest of the panel.
 // SCAN STATE (2026-12-01): refreshData stamps meta scan_status +
 // scan_started_at when the direct scan starts and applyScan flips the
 // status to 'done' when the snapshot is saved. getState exposes it as
@@ -283,6 +295,20 @@ const stateResponse = z.object({
       executionKind: z.string(),
     }),
   ),
+  // VM trash, read live from ~/.local/share/Trash/hatch on every load
+  // (privileged listTrash) — not a scan snapshot, not stored in the DB.
+  trash: z.array(
+    z.object({
+      trashId: z.string(),
+      originalPath: z.string(),
+      deletionDate: z.string(),
+      expiryDate: z.string(),
+      status: z.string(),
+      topLevelEntries: z.array(z.string()),
+    }),
+  ),
+  // Non-null when the trash root could not be read (trash is [] then).
+  trashError: z.string().nullable(),
   refreshedAt: z.string().nullable(),
   scanError: z.string().nullable(),
   // Live scan bookkeeping: refreshData stamps scan_status/scan_started_at
@@ -500,6 +526,18 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
     {},
   );
   const liveSvcs = filterServicesToDisk(svcs, unitFiles);
+  // TRASH is read live from disk on every load (see header). A bridge
+  // failure degrades to an empty list + trashError; it never takes the
+  // rest of the panel down with it.
+  let trash: z.infer<typeof stateResponse>["trash"] = [];
+  let trashError: string | null = null;
+  try {
+    const res = await ctx.executePrivileged(privileged.listTrash, {});
+    trash = res.entries;
+    trashError = res.error || null;
+  } catch (e) {
+    trashError = `Trash tidak bisa dibaca: ${e instanceof Error ? e.message : String(e)}`;
+  }
   return {
     approvals: approvalsSorted.map((r) => ({
       id: r.id,
@@ -591,6 +629,8 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
       owner: r.owner,
       executionKind: r.executionKind,
     })),
+    trash,
+    trashError,
     refreshedAt: metaMap.get("refreshed_at") || null,
     scanError: metaMap.get("scan_error") || null,
     scan: scanStateFromMeta(metaMap),
@@ -606,6 +646,19 @@ const controlServiceResponse = z.object({
   verb: z.enum(["enable", "disable", "start", "stop"]),
   status: z.string(),
   enabled: z.string(),
+});
+
+const restoreTrashResponse = z.object({
+  ok: z.literal(true),
+  trashId: z.string(),
+  originalPath: z.string(),
+  restoredPath: z.string(),
+});
+
+const deleteTrashResponse = z.object({
+  ok: z.literal(true),
+  trashId: z.string(),
+  originalPath: z.string(),
 });
 
 const importRow = z.object({
@@ -1011,10 +1064,10 @@ async function runDirectScan(
 export const Actions = {
   getState: defineAction({
     description:
-      "Returns the full governance state: approvals plus the latest scanned snapshots of services, hooks, ports, skills, MCP servers and cron jobs (definitions in ~/workspace/cron.d). The services list is additionally intersected with the unit files that exist on disk right now (listUnitFiles), so a service whose unit file was deleted never appears, even when the last completed scan still lists it.",
+      "Returns the full governance state: approvals plus the latest scanned snapshots of services, hooks, ports, skills, MCP servers and cron jobs (definitions in ~/workspace/cron.d), plus the VM trash entries read live from ~/.local/share/Trash/hatch (trashId, originalPath, deletion/expiry dates, status active/restored/expired). The services list is additionally intersected with the unit files that exist on disk right now (listUnitFiles), so a service whose unit file was deleted never appears, even when the last completed scan still lists it. A trash read failure returns trash=[] with trashError set instead of failing the whole state.",
     request: z.object({}),
     response: stateResponse,
-    privileged: [privileged.listUnitFiles],
+    privileged: [privileged.listUnitFiles, privileged.listTrash],
     async handler(ctx) {
       return loadState(ctx);
     },
@@ -1456,6 +1509,63 @@ export const Actions = {
         verb: args.verb,
         status,
         enabled,
+      };
+    },
+  }),
+
+  restoreTrash: defineAction({
+    description:
+      "Restores ONE active VM trash entry (by trashId, as listed in getState.trash) back to its original_path through the privileged bridge: the payload moves out of ~/.local/share/Trash/hatch/<trashId>/files/ to the original location, renaming the destination with a '-restored' suffix when something already exists there (never overwriting), and the entry's .trashinfo is stamped status='restored' with restored_at/restored_path. Only status='active' entries can be restored; restored/expired entries and malformed or unknown trash_ids are refused with a clear error.",
+    request: z.object({
+      trashId: z.string().min(1).max(100),
+    }),
+    response: restoreTrashResponse,
+    privileged: [privileged.restoreTrash],
+    async handler(
+      ctx,
+      args,
+    ): Promise<z.infer<typeof restoreTrashResponse>> {
+      const res = await ctx.executePrivileged(privileged.restoreTrash, {
+        trashId: args.trashId,
+      });
+      if (!res.ok) {
+        throw new Error(res.error || `Restore trash ${args.trashId} gagal.`);
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        trashId: args.trashId,
+        originalPath: res.originalPath,
+        restoredPath: res.restoredPath,
+      };
+    },
+  }),
+
+  deleteTrash: defineAction({
+    description:
+      "Permanently deletes ONE VM trash entry (by trashId, as listed in getState.trash) through the privileged bridge: the whole ~/.local/share/Trash/hatch/<trashId>/ directory — payload and .trashinfo — is removed from disk and cannot be recovered. Works for active, restored, and expired entries; malformed or unknown trash_ids are refused with a clear error. This is the destructive counterpart of restoreTrash; the panel confirms with the original path shown before calling it.",
+    request: z.object({
+      trashId: z.string().min(1).max(100),
+    }),
+    response: deleteTrashResponse,
+    privileged: [privileged.deleteTrash],
+    async handler(
+      ctx,
+      args,
+    ): Promise<z.infer<typeof deleteTrashResponse>> {
+      const res = await ctx.executePrivileged(privileged.deleteTrash, {
+        trashId: args.trashId,
+      });
+      if (!res.ok) {
+        throw new Error(
+          res.error || `Hapus permanen trash ${args.trashId} gagal.`,
+        );
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        trashId: args.trashId,
+        originalPath: res.originalPath,
       };
     },
   }),

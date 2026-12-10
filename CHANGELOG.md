@@ -8,6 +8,18 @@ changed. Artifact versions: Governance Space `GOV_VERSION`
 Each entry below names its commit hash; backfilled 2026-12-09 from
 `git log`. Earlier history lives in `git log`, not invented here.
 
+## 2026-12-10
+
+- `(this commit)` — Fix Governance user-skills scan after the skills move
+  to `~/skills` (2026-12-10): `scan_governance.py` and the panel server
+  (`server/src/privileged.ts`) both hardcoded `~/workspace/custom-skills`,
+  undercounting skills (67 vs 98) with a scanError. Both now read
+  `$MUSE_SKILLS` with `~/skills` fallback. `SCAN_VERSION` 1.0.0 → 1.0.1
+  (path fix) → 1.0.2 (scan output moved to the Governance goal's
+  `hidden_files/`, with its family, instead of the workspace root).
+  `GOV_VERSION` 1.1.0 → 1.1.1. Panel redeployed; fresh scan counts 98
+  (31 user / 57 platform / 10 project), scanError null.
+
 ## 2026-12-09
 
 - `(this commit)` — Fix macOS CI node leg: `tools/node.sh` used GNU-only

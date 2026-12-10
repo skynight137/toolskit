@@ -4,7 +4,7 @@ import os, re, json, glob, subprocess
 # Versioning (rule 2026-12-09, operator): bump SCAN_VERSION on every
 # change; see CHANGELOG.md. 1.0.0 = versioning starts here (trash section
 # + project-skills counting included).
-SCAN_VERSION = "1.0.0"
+SCAN_VERSION = "1.0.2"
 
 HOME = os.path.expanduser("~")
 errors = []
@@ -230,7 +230,9 @@ def parse_fm_fields(fm):
     return fields
 
 skills = []
-uroot = os.path.join(HOME, "workspace/custom-skills")
+# User skills live at $MUSE_SKILLS (canonical $MUSE_HOME/skills, moved
+# from workspace/custom-skills 2026-12-10); fall back to ~/skills.
+uroot = os.environ.get("MUSE_SKILLS") or os.path.join(HOME, "skills")
 if os.path.isdir(uroot):
     for d in sorted(os.listdir(uroot)):
         p = os.path.join(uroot, d, "SKILL.md")
@@ -455,7 +457,10 @@ result = {
     "trash": trash,
     "scanError": "; ".join(errors)[:2000] if errors else None,
 }
-outpath = os.path.join(HOME, "workspace/scan_governance.json")
+# Output lives with its family: the Governance goal's hidden_files,
+# alongside the gov-payload/gov-live snapshots — not scattered at the
+# workspace root.
+outpath = os.path.join(HOME, "workspace/goals/governance-space/hidden_files/scan_governance.json")
 with open(outpath, "w") as f:
     json.dump(result, f, indent=2)
 print(f"scan={SCAN_VERSION} services={len(services)} hooks={len(hooks)} ports={len(ports)} skills={len(skills)} mcp={len(mcp)} systemConnectors={system_count} trash={len(trash)} (active={sum(1 for t in trash if t['status'] == 'active')})")

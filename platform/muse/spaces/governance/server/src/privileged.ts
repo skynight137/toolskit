@@ -609,7 +609,7 @@ async function runSystemctlCmd(
 //   hooks: every JSON in ~/hooks/definitions/.
 //   ports: live `ss -tulnp` only — one row per socket, deduped on
 //     port+bind+protocol, sorted by numeric port.
-//   skills: THREE roots — ~/workspace/custom-skills (origin 'user',
+//   skills: THREE roots — ~/skills (origin 'user',
 //     YAML frontmatter), ~/workspace/.agents/skills (origin 'project',
 //     project-level skills, same YAML frontmatter), and /opt/muse/skills
 //     (origin 'platform', no frontmatter: name = first `# ` heading,
@@ -1258,18 +1258,21 @@ type ScanSkillRow = {
 async function scanSkills(errors: string[]): Promise<ScanSkillRow[]> {
   const out: ScanSkillRow[] = [];
   // Dedup by slug across roots, first root wins (user → project →
-  // platform): api-and-interface-design lives in both custom-skills and
+  // platform): api-and-interface-design lives in both ~/skills and
   // .agents/skills, and counts once — as USER, so PROJECT shows the 9
   // net-new project skills (KANBAN #12).
   const seenSlugs = new Set<string>();
   // (a) USER + PROJECT skills — both YAML frontmatter, same parse; only
-  // the root and the origin badge differ.
-  const frontmatterRoots: { rel: string; origin: "user" | "project" }[] = [
-    { rel: "workspace/custom-skills", origin: "user" },
-    { rel: "workspace/.agents/skills", origin: "project" },
+  // the root and the origin badge differ. User skills live at $MUSE_SKILLS
+  // (canonical $MUSE_HOME/skills, moved from workspace/custom-skills
+  // 2026-12-10); fall back to ~/skills.
+  const userSkillsRoot =
+    process.env.MUSE_SKILLS || (await pickHomeDir("skills"));
+  const frontmatterRoots: { root: string; origin: "user" | "project" }[] = [
+    { root: userSkillsRoot, origin: "user" },
+    { root: await pickHomeDir("workspace/.agents/skills"), origin: "project" },
   ];
-  for (const { rel, origin } of frontmatterRoots) {
-    const root = await pickHomeDir(rel);
+  for (const { root, origin } of frontmatterRoots) {
     let dirs: string[] | null = null;
     try {
       const entries = await readdir(root, { withFileTypes: true });

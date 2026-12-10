@@ -8,7 +8,7 @@ import { api, type ApiResponse } from "./api";
 const FIELDS = actionFields<typeof Actions>();
 
 // Versioned in git from here on; bump GOV_VERSION on every change
-export const GOV_VERSION = "1.1.0";
+export const GOV_VERSION = "1.1.1";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
@@ -633,7 +633,7 @@ function SectionGuide(props: {
     skills: (
       <p>
         Skill yang terindeks dari tiga asal: PLATFORM = /opt/muse/skills
-        (bawaan platform), USER = ~/workspace/custom-skills (buatan
+        (bawaan platform), USER = ~/skills (buatan
         sendiri), PROJECT = ~/workspace/.agents/skills (level project).
         TAGS berasal dari metadata frontmatter SKILL.md masing-masing
         skill.
@@ -3462,7 +3462,7 @@ function SkillsSection({
   const platformCount = state.skills.filter((s) => s.origin === "platform").length;
   const userCount = state.skills.filter((s) => s.origin === "user").length;
   const projectCount = state.skills.filter((s) => s.origin === "project").length;
-  /** PLATFORM = /opt/muse/skills; USER = ~/workspace/custom-skills; PROJECT = ~/workspace/.agents/skills. */
+  /** PLATFORM = /opt/muse/skills; USER = ~/skills; PROJECT = ~/workspace/.agents/skills. */
   const originBadge = (s: State["skills"][number]) =>
     s.origin === "platform" ? (
       <span
@@ -3484,7 +3484,7 @@ function SkillsSection({
       <span
         className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
         style={{ borderRadius: 3, borderColor: "var(--accent)", color: "var(--accent-ink)" }}
-        title="Skill user — ~/workspace/custom-skills"
+        title="Skill user — ~/skills"
       >
         USER
       </span>

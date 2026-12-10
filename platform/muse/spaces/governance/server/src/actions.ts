@@ -94,7 +94,7 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import * as schema from "./schema";
 
-/** Skills the operator removed from ~/workspace/custom-skills — never shown, even from stale snapshot rows. */
+/** Skills the operator removed from ~/skills — never shown, even from stale snapshot rows. */
 const EXCLUDED_SKILL_SLUGS = new Set([
   "self-evolving",
   "recovery-drill",
@@ -106,7 +106,7 @@ const EXCLUDED_SKILL_SLUGS = new Set([
 /**
  * Skill origin (operator rule, 2026-11-29; project added 2026-12-07,
  * KANBAN #12): a skill is PLATFORM only when it lives in /opt/muse/skills;
- * everything scanned from ~/workspace/custom-skills is a USER skill
+ * everything scanned from ~/skills is a USER skill
  * (buatan sendiri), and everything from ~/workspace/.agents/skills is a
  * PROJECT skill (project-level). The scan reports the origin per row;
  * the UI badges from it — never from a slug list.

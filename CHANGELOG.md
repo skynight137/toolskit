@@ -10,7 +10,16 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — supply chain (gap-audit batch 3): ibox Tailscale
+- `(this commit)` — docs/lifecycle (gap-audit batch 4): README
+  rewritten to current reality (muse full stack + root default, pin
+  rule, agent-link, Governance template, tarball-first quick start,
+  real test names; Termix/beacon/runner/tomlkit-provision drift gone).
+  `--clean agent-link` implemented (stop/disable unit, remove binary +
+  wake hook via manage.sh archive + state spool; token + peers.json
+  preserved), wired into --clean all/menu/sweep/help; `--clean tor`
+  target alternation fixed (dispatch existed, target list missed it);
+  hook removal no longer requires manage.sh to be executable.
+- `4fb8b84` — supply chain (gap-audit batch 3): ibox Tailscale
   installs the pinned `TS_VERSION` tarball with published `.sha256`
   verification instead of `curl | sh` (no curl|sh left anywhere);
   Hermes stages the tarball checkout and downloads its installer

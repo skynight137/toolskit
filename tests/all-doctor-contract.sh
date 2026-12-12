@@ -59,6 +59,8 @@ need tools/android.sh 'verify_pinned_asset "\$TMP_ZIP"' "cmdline-tools pin-verif
 need tools/sshx.sh 'verify_pinned_asset "\$tmp" "\$\(sshx_asset_size\)"' "sshx pin-verified"
 need platform/ibox/profile-ibox.sh 'TS_PKGS_BASE/\$_tar' "ibox tailscale pinned tarball"
 need tools/ollama.sh 'DPkg::Lock::Timeout' "ollama zstd apt hard-fails with lock wait"
+need platform/_common/cleanup.sh 'clean_agent_link' "clean covers agent-link"
+need platform/_common/cleanup.sh 'tour-venv\|tor\|agent-link' "clean target list includes tor + agent-link"
 
 if (( fail )); then
   echo "FAIL: all/doctor contract"

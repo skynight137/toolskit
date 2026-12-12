@@ -105,6 +105,7 @@ back_up_tool() {
     moli) : ;;  # tour config + cookie jar are preserved by clean_moli
     tor) : ;;  # DataDirectory + .env.example are preserved by clean_tor
     hermes-chromium) : ;;  # the browser itself is Hermes-managed; clean_ drops only the closure
+    agent-link) : ;;  # token + peers.json are preserved by clean_agent_link
     *)       : ;;  # nothing user-owned (binary-only tools)
   esac
 }
@@ -131,6 +132,7 @@ clean_paths_for() {
     7z)            echo "$XDG_BIN_HOME/7z 7zz" ;;
     podman)        echo "$HOME/podman-static + $XDG_BIN_HOME/{podman,podman-keeper,crun} + keeper unit/timer + watcher hook" ;;
     tour-venv)     echo "${TOUR_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tour}/venv (tour config kept)" ;;
+    agent-link)    echo "$XDG_BIN_HOME/agent-link + user unit + wake hook + state spool (token + peers.json PRESERVED)" ;;
     cloudflared)   echo "$XDG_BIN_HOME/cloudflared" ;;
     tailscale)     echo "$XDG_BIN_HOME/{tailscale,tailscaled,launch-tailscaled} + file sshd di $RS_DIR (sshd_config, host key, sshd.pid/log) + state tailnet + blok ssh config & [host]:$RS_PORT di known_hosts + baris repl-hop ($HOME/.ssh tetap ada)" ;;
     sshx)          echo "$XDG_BIN_HOME/sshx" ;;
@@ -348,7 +350,7 @@ clean_podman() {
   # as one unit via manage.sh (archives def+script+state, recoverable);
   # re-installing podman re-installs the hook. Muse-only: the hook lives
   # in ~/hooks, which only the muse profile populates.
-  if [[ -f "$HOME/hooks/definitions/toolkit-podman-watch.json" && -n "${REPO_ROOT:-}" && -x "$REPO_ROOT/platform/muse/hooks/manage.sh" ]]; then
+  if [[ -f "$HOME/hooks/definitions/toolkit-podman-watch.json" && -n "${REPO_ROOT:-}" && -f "$REPO_ROOT/platform/muse/hooks/manage.sh" ]]; then
     bash "$REPO_ROOT/platform/muse/hooks/manage.sh" remove toolkit-podman-watch 2>/dev/null \
       || warn "podman watcher hook could not be removed — remove it by hand: bash $REPO_ROOT/platform/muse/hooks/manage.sh remove toolkit-podman-watch"
   fi
@@ -380,6 +382,29 @@ clean_tour_venv() {
   step "Removing tour venv"
   rm -rf "$_tour_home/venv"
   ok "tour venv removed (tour config in $_tour_home kept)"
+}
+
+clean_agent_link() {
+  local _unit="$HOME/.config/systemd/user/agent-link.service"
+  if ! _present "$XDG_BIN_HOME/agent-link" "$_unit" "$HOME/hooks/definitions/agent-link-watch.json"; then
+    nothing_removed "agent-link"; return 0
+  fi
+  step "Removing agent-link (binary + unit + wake hook + state)"
+  if command -v systemctl >/dev/null 2>&1; then
+    XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user stop agent-link.service 2>/dev/null || true
+    XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user disable agent-link.service 2>/dev/null || true
+  fi
+  rm -f "$_unit" "$HOME/.config/systemd/user/default.target.wants/agent-link.service"
+  if command -v systemctl >/dev/null 2>&1; then
+    XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user daemon-reload 2>/dev/null || true
+  fi
+  if [[ -f "$HOME/hooks/definitions/agent-link-watch.json" && -n "${REPO_ROOT:-}" && -f "$REPO_ROOT/platform/muse/hooks/manage.sh" ]]; then
+    bash "$REPO_ROOT/platform/muse/hooks/manage.sh" remove agent-link-watch 2>/dev/null \
+      || warn "agent-link wake hook could not be removed — remove it by hand: bash $REPO_ROOT/platform/muse/hooks/manage.sh remove agent-link-watch"
+  fi
+  rm -f "$XDG_BIN_HOME/agent-link"
+  rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/agent-link"
+  ok "agent-link removed (token ~/.config/secrets/agent-link.env + peers.json preserved)"
 }
 
 clean_cloudflared() {
@@ -732,7 +757,7 @@ clean() {
   local _pf=""
   case "$CLEAN_TARGET" in
     ""|all) _pf="" ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv|tor|agent-link)
       _pf="$CLEAN_TARGET"; [[ "$_pf" == android-tools ]] && _pf=android; [[ "$_pf" == oc ]] && _pf=opencode ;;
   esac
   if [[ -n "$_pf" ]]; then
@@ -749,7 +774,7 @@ clean() {
   summary="$CLEAN_TARGET"
   hint="bash install.sh --all"
   case "$CLEAN_TARGET" in
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv|tor|agent-link)
       hint="bash install.sh --$CLEAN_TARGET"
       ;;
   esac
@@ -797,9 +822,10 @@ clean() {
       clean_hermes_chromium
       clean_podman
       clean_tour_venv
+      clean_agent_link
       ok "Full toolchain cleanup complete"
       ;;
-    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv)
+    android-tools|java|uv|node|oc|opencode|ollama|claude|hermes|camofox|moli|tor|hermes-chromium|rclone|qbt|aria2|ffmpeg|cloudflared|tailscale|sshx|7z|podman|tour-venv|tor|agent-link)
       # Drop this tool's wiring from the managed blocks FIRST, then remove
       # the binaries + payload. Labels here differ from
       # wire_tool ownership labels: android-tools -> android, oc -> opencode.
@@ -842,6 +868,7 @@ clean() {
         sshx)          clean_sshx ;;
         podman)        clean_podman ;;
         tour-venv)     clean_tour_venv ;;
+        agent-link)    clean_agent_link ;;
       esac
       ;;
     "")
@@ -884,12 +911,13 @@ clean() {
           sshx)        clean_sshx ;;
           podman)      clean_podman ;;
           tour-venv)   clean_tour_venv ;;
+          agent-link)   clean_agent_link ;;
           *)        warn "Unknown clean target '$label' — skipped" ;;
         esac
       done
       ;;
     *)
-      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx, 7z, podman, tour-venv"
+      die "Unknown --clean target '$CLEAN_TARGET'. Valid: all, android-tools, java, uv, node, oc, opencode, ollama, claude, hermes, camofox, moli, hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared, tailscale, sshx, 7z, podman, tour-venv, tor, agent-link"
       ;;
   esac
   # Manifest mop-up: remove anything install recorded for the labels this
@@ -900,7 +928,7 @@ clean() {
   # records by design, so it is a no-op there.
   local -a _sweep_labels=()
   case "$CLEAN_TARGET" in
-    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx 7z podman tour-venv) ;;
+    all) _sweep_labels=(android uv node opencode ollama claude hermes camofox moli hermes-chromium rclone qbt aria2 ffmpeg cloudflared sshx 7z podman tour-venv agent-link) ;;
     "")  _sweep_labels=("${CLEAN_TOOLS[@]}") ;;
     *)   local _one="$CLEAN_TARGET"
          [[ "$_one" == android-tools ]] && _one=android

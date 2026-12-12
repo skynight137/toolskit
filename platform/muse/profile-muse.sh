@@ -192,7 +192,7 @@ Usage (muse — remote-access stack + tools):
                 Valid targets: all, android-tools, java, uv, node, oc,
                 opencode, ollama, claude, hermes, camofox, moli,
                 hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared,
-                tailscale, sshx, 7z, podman, tour-venv, tor. Bare --clean needs
+                tailscale, sshx, 7z, podman, tour-venv, tor, agent-link. Bare --clean needs
                 an explicit target (no pick-menu on muse).
   --clean all   wipe the entire toolchain. Same as --clean --all.
 USAGE

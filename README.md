@@ -1,143 +1,111 @@
 # toolskit
 
-Setup and machining repo for the fleet and Muse VMs. One entry point provisions a box: toolchains, Tailscale connect, shell rc, `.replit` workflows, beacon loop, and the tour engine.
+Setup and machining repo for the fleet. One entry point provisions a box: pinned toolchains, Tailscale connect, shell rc, `.replit` workflows, the tour engine, agent-link, and the Governance space template.
 
 ## Explain
 
 `toolskit` turns a fresh box into a working fleet node. Three machine kinds, one command surface:
 
-- **Replit workspace** (`--machine repl`) — full stack: uv, Node/opencode, Java/Android, download tools, cloudflared, Tailscale connect, Camoufox, Moli, Tor, Hermes Chromium, plus the beacon loop and watchdog.
-- **Muse VM** (`--machine muse`) — the connect stack: sshd, Tailscale binaries, reverse-tunnel loop, Termix user units, run as an unprivileged service user (`--user runner`).
-- **InstaBox VM** (`--machine ibox`) — the Debian/systemd stack: Tailscale, Node, file-manager on :8091, optional OpenSSH lane on :6800, run as guest user `user` (HOME=/data/home).
+- **Muse VM** (`--machine muse`) — full tool stack (uv, Node, Java/Android, download tools, cloudflared, Tailscale, Camoufox, Moli, Tor, Hermes, podman, tour-venv, agent-link) plus the connect stack (sshd, Tailscale, reverse loop) run as root by default.
+- **Replit workspace** (`--machine repl`) — full stack: uv, Node/opencode, Java/Android, download tools, cloudflared, Tailscale connect, Camoufox, Moli, Tor, Hermes + Hermes Chromium.
+- **InstaBox VM** (`--machine ibox`) — Debian/systemd stack: Tailscale (detect-and-reuse, pinned tarball fallback), Node, file-manager on :8091, the full tool lanes, optional OpenSSH lane on :6800, run as guest user `user` (HOME=/data/home).
 
-`install.sh` is the only entry. It detects the machine (`REPL_HOME` set → repl, otherwise muse) or takes `--machine muse|repl|ibox`, then hands off to `platform/repl/profile-repl.sh`, `platform/muse/profile-muse.sh` or `platform/ibox/profile-ibox.sh`. Setup is idempotent — re-runs converge instead of duplicating work. Secrets never live in this repo.
+`install.sh` is the only entry. It detects the machine (`REPL_HOME` set → repl, otherwise muse) or takes `--machine muse|repl|ibox`, then hands off to `platform/muse/profile-muse.sh`, `platform/repl/profile-repl.sh` or `platform/ibox/profile-ibox.sh`. Setup is idempotent — re-runs converge instead of duplicating work. Secrets never live in this repo.
+
+**Pin rule:** `platform/_common/versions.sh` is the single source of truth for tool versions. Doctor (muse/repl) and ibox `--verify` compare installed binaries against those pins and fail on missing/skew — a box is only "installed" when its versions match the pins.
 
 Layout:
 
 ```
 install.sh            entry — lane dispatcher, --machine muse|repl|ibox
 platform/
-  muse/               Muse VM profile + payloads (common.sh, hooks/, spaces/)
+  muse/               Muse VM profile + payloads (common.sh, hooks/,
+                      spaces/governance/ template)
   repl/               Replit profile + payloads (common.sh, dotreplit.py,
                       nixenv, resolve-libs.sh, generate-closure.sh, ...)
   ibox/               InstaBox profile
   _common/            shared modules: core, connect-tailnet, cli, versions,
                       doctor, fix, cleanup, rc, bin, root, ui_menu
 tools/                one installer script per tool: uv, node, 7z, rclone,
-                      ffmpeg, cloudflared, tailscale, sshx, tor, ...
-                      (file-manager.js lives here too)
+                      ffmpeg, cloudflared, tailscale, sshx, tor, podman,
+                      tour-venv, agent-link/ (+ agent-link.sh),
+                      file-manager.js, ...
 scripts/
   tour.py / tour.sh   tour engine: round-robin workspace visits, per-stop
                       verdicts, failure-streak breaker
-  box-scan.sh         read-only box limitation scanner (SPECS ->
-                      CAPABILITY -> LIMITATION; human summary + JSON
-                      box-scan/1). The box-limits skill routes here.
+  box-scan.sh         read-only box limitation scanner
   socks5-probe.py     SOCKS5 reachability probe
 tests/
-  tool-setup.sh       per-lane install test: install into an isolated
-                      root, then the lane's own --doctor line must pass
-  tomlkit-provision.sh  fresh-box case: setup provisions its own toml
-                      python, the REPLIT_BASHRC pin lands, idempotent
+  all-doctor-contract.sh  static contract: --all lists, doctor pin-check,
+                      ibox verify lanes, no curl|sh, checksum lanes
+  tool-setup.sh       per-lane install test (repl): isolated root, then
+                      the lane's own --doctor line must pass
+  tool-setup-muse.sh  same for muse-only lanes (7z, podman, tour-venv,
+                      agent-link)
+  dotreplit-pin.sh    fresh-box case: stdlib-only dotreplit.py lands the
+                      REPLIT_BASHRC pin, idempotent
   camofox_e2e.sh, camofox_mcp_check.sh, mcp_stdio_test.py
 .github/workflows/ci.yml
-                      change-scoped lanes: payload syntax + compile,
-                      XDG-absent smoke, tomlkit provisioning, per-tool
-                      install matrix (ubuntu / macos / windows)
+                      least-privilege permissions; change-scoped lanes
+                      (paths-filter; versions.sh selects the full matrix);
+                      payload syntax + ShellCheck + contract test;
+                      per-tool install matrix (ubuntu / macos / windows)
+.github/dependabot.yml
+                      weekly github-actions + Governance bun updates
 ```
 
 ## How it Works
 
-1. **Dispatch.** `install.sh` resolves `--machine` (or auto-detects), then `exec`s the matching profile. The repl profile sources every lane in `tools/` and `platform/_common/` and `platform/_common/cli.sh` runs `main` — on a TTY a bare run opens the interactive pick-menu; explicit targets skip the menu.
-2. **Lanes.** Each lane installs one thing and verifies itself: pinned versions, checksum-verified downloads (no `curl|bash` installers), `core.sh` logging/verify primitives shared by both profiles. `doctor.sh` is the read-only toolchain self-check.
-3. **Connect.** The connect lane (`platform/_common/connect-tailnet.sh` engine + `connect-tailnet-repl.sh` / `profile-muse.sh`) installs one SSH lane (OpenSSH, or Tailscale SSH with `--ssh`) + the Tailscale stack, connects to the tailnet with the operator-supplied auth key, then starts the cece client detached (deduped by pidfile, never fails the connect) if it is planted at `$HOME/workspace/cece-client.sh`. The muse profile records the service user in `.env` as `RS_SSH_USER` and re-asserts the `/root/.ssh` pointer, logind, and root lingering on every start so units auto-start after a redeploy.
-4. **Cece.** The cece client (`cece-client.sh`, cece repo — not toolskit) polls the Cece Worker every 60 s carrying a self-report (node, uptime, tour alive, camofox ok, disk, last verdict), executes received commands and POSTs results. It replaces the retired beacon (tsbeacon/beacon-loop/watchdog), exec-runner, crash-shim and mcp-watchdog (2026-12-04). A workspace stop kills it; the next boot's connect starts it again if planted. The MCP server (`mcp-server.mjs`, port 16810) runs via a Replit workflow instead of a watchdog — the direct no-polling command channel.
-5. **`.replit` edits.** Never edit `.replit` with sed — the platform rejects a malformed file and drops the workspace into recovery mode. `platform/repl/dotreplit.py` parses first, edits only the target section's span, re-parses, re-validates, and restores the backup (`FILE.bak-dtr-<epoch>`) if the dotted key set changed outside the intended op. Fleet rule: nothing may come after `[userenv.shared]`.
-6. **Tour.** `scripts/tour.sh` is a launcher only (env assembly: nix `LD_LIBRARY_PATH` for the tour venv's greenlet, Python resolution); all logic lives in `scripts/tour.py`. A leader workflow runs it round-robin over its members with per-stop verdicts; 3 consecutive failed stops trigger the breaker.
-7. **Tests.** CI runs payload syntax + compile checks, an XDG-absent smoke test, tomlkit provisioning, and the per-tool install matrix on every change.
+1. **Dispatch.** `install.sh` resolves `--machine` (or auto-detects), then `exec`s the matching profile. On a TTY a bare repl run opens the interactive pick-menu; explicit targets skip the menu. `--all` installs every lane of that machine.
+2. **Lanes.** Each lane installs one thing and verifies itself: pinned versions from `versions.sh`, checksum-verified downloads, no `curl|sh` installers anywhere. `doctor.sh` is the read-only pin-check self-test (exit 1 missing/skew, 2 wiring); `--fix` repairs wiring and re-verifies; `--clean <tool>` removes one tool (user data preserved per lane: hermes backup, ollama models, agent-link token/peers, ...).
+3. **Connect.** The connect lane (`platform/_common/connect-tailnet.sh` engine + profile glue) installs the SSH lane + Tailscale stack and connects to the tailnet with the operator-supplied auth key. The muse profile records the service user (root by default) and re-asserts sshd/logind/lingering on every start so units auto-start after a redeploy.
+4. **agent-link.** Bespoke agent-to-agent prompt server (`tools/agent-link/`, loopback :8330, bearer token per VM, wake hook). Peers ask via the tailnet IP; token + peers.json are operator-managed and preserved across reinstall/clean.
+5. **Governance.** `platform/muse/spaces/governance/` is the Space template (services/hooks/ports/skills/MCP/crons panel + KANBAN + File Manager tab). Install per its `INSTALL.md`; the template depends on the machine-local `@hatch/space-sdk`, so full typecheck runs on the muse VM, payload checks in CI.
+6. **`.replit` edits.** Never edit `.replit` with sed — the platform rejects a malformed file and drops the workspace into recovery mode. `platform/repl/dotreplit.py` parses first, edits only the target section's span, re-parses, re-validates, and restores the backup if the dotted key set changed outside the intended op. Fleet rule: nothing may come after `[userenv.shared]`.
+7. **Tour.** `scripts/tour.sh` is a launcher only; all logic lives in `scripts/tour.py`. A leader workflow runs it round-robin over its members with per-stop verdicts; 3 consecutive failed stops trigger the breaker.
+8. **Tests.** CI runs payload syntax + ShellCheck (error level) + the contract test, an XDG-absent smoke test, the dotreplit pin test, and the per-tool install matrix. Pushes to main and the weekly schedule run the full matrix.
 
 ## What's to Prepare
 
-- A fresh Replit workspace, or a fresh Muse VM. Bash >= 4 (`bash --version`).
-- `git` — clone the repo on the target box.
-- A Tailscale auth key for the tailnet. The operator creates the stack `.env` (mode `0600`) with `TS_AUTHKEY=<key>`; setup writes a template and stops short of the connect while the key is empty. The key never goes in the repo.
-- For a Muse VM connect: the peer that holds the reverse forwards (set via `--peer <name>` or `RS_PEER`; prefer its MagicDNS name — tailnet IPs are ephemeral and must never be pinned). The peer's public key goes in `$SSHDIR/authorized_keys`; this VM's client pubkey (`$SSHDIR/id_ed25519.pub`, printed at the end of setup) goes on the peer's sshd.
+- A fresh Muse VM, Replit workspace, or InstaBox machine. Bash >= 4 (`bash --version`).
+- The repo tree on the target box — tarball extract preferred over `git clone` (single-egress git is slow): extract with `tar -xzf toolskit.tar.gz -C <target>` (the tarball is `./`-rooted).
+- A Tailscale auth key for the tailnet (connect lane only). The operator creates the stack `.env` (mode `0600`) with `TS_AUTHKEY=<key>`; setup writes a template and stops short of the connect while the key is empty. The key never goes in the repo.
+- For a Muse VM connect: the peer that holds the reverse forwards (set via `--peer <name>` or `RS_PEER`; prefer its MagicDNS name — tailnet IPs are ephemeral and must never be pinned).
+- For ibox file-manager: `FMJS_PW` exported from the operator drawer (no default password).
 - For a Replit box: `SETUP_ROOT` resolves once (`root.sh`) — explicit `$SETUP_ROOT`, recorded root, or platform workspace; an unresolvable root stops the run before anything installs.
 - Contact: `skynight137@users.noreply.github.com`.
 
 ## Quick Start
 
 ```bash
-git clone https://github.com/skynight137/toolskit
-cd toolskit
-
-# Muse VM: connect stack as the unprivileged service user
-bash install.sh --machine muse --user runner --tailscale --connect
-
-# Muse VM: single phases, or read-only status
-bash install.sh --machine muse --sshd
-bash install.sh --machine muse --tailscale
-bash install.sh --machine muse --tor
-bash install.sh --machine muse --verify
+# Muse VM: full stack, or single lanes
+bash install.sh --machine muse --all
+bash install.sh --machine muse --agent-link
+bash install.sh --machine muse --doctor     # pin-check, read-only
+bash install.sh --machine muse --fix        # repair wiring, re-verify
+bash install.sh --machine muse --clean agent-link
 
 # Replit box: bare run opens the interactive pick-menu on a TTY
 bash install.sh --machine repl
-
-# Replit box: full stack, or Tailscale connect + workflows
 bash install.sh --machine repl --all
 bash install.sh --machine repl --tailscale --connect --workflow
-
-# Replit box: a single lane, e.g. uv or node
 bash install.sh --machine repl --uv
-bash install.sh --machine repl --node
 
-# Health of the local stack (doctor lane, read-only)
-bash install.sh --doctor
+# InstaBox: full stack, then pin-check
+FMJS_PW=<drawer> bash install.sh --machine ibox --all
+bash install.sh --machine ibox --verify     # exit 1 on missing/skew
 
 # Guarded .replit edits
 python3 platform/repl/dotreplit.py check .replit --role leader
 python3 platform/repl/dotreplit.py set-env .replit KEY VALUE
-python3 platform/repl/dotreplit.py add-port .replit 8081
-
-# Tour engine (run by the box's own workflow once installed)
-bash scripts/tour.sh --browser camofox --machine repl
 ```
 
-Tests (what CI runs on every change):
+Tests (what CI runs):
 
 ```bash
+bash tests/all-doctor-contract.sh
 find scripts tools platform tests -name '*.sh' -exec bash -n {} \;
-python3 -m py_compile scripts/*.py platform/repl/*.py
 SETUP_ROOT=/tmp/ws bash tests/tool-setup.sh --uv "uv:"
-SETUP_ROOT=/tmp/ws-tomlkit bash tests/tomlkit-provision.sh
-```
-
-## Example live
-
-Operator brings up a fresh Muse VM as a connect target, then a Replit box:
-
-```bash
-# 1. On the fresh Muse VM: clone, create the stack .env with the auth key
-git clone https://github.com/skynight137/toolskit
-cd toolskit
-printf 'TS_AUTHKEY=<key>\n' > ~/.ssh/.env && chmod 600 ~/.ssh/.env
-
-# 2. Install the connect stack as runner and connect to the tailnet
-bash install.sh --machine muse --user runner --tailscale --connect
-#    -> prints the client pubkey; add it to the peer's sshd authorized_keys
-
-# 3. Verify the stack is up (read-only)
-bash install.sh --machine muse --verify
-#    -> sshd listening, tailscaled up, node connected, reverse loop running
-
-# 4. On a fresh Replit workspace: clone and run the pick-menu
-git clone https://github.com/skynight137/toolskit
-cd toolskit
-bash install.sh --machine repl
-#    -> pick the lanes in the menu; the connect lane starts the beacon loop
-#       and watchdog detached when tailscaled is up
-
-# 5. Confirm the box is reporting, then guard a .replit change
-python3 platform/repl/dotreplit.py check .replit --role leader
-python3 platform/repl/dotreplit.py set-env .replit TS_AUTHKEY <key>
-#    -> check passes, edit lands, backup FILE.bak-dtr-<epoch> beside .replit
+MUSE_ROOT=/tmp/muse-root bash tests/tool-setup-muse.sh --7z "7z:"
+SETUP_ROOT=/tmp/ws-dotreplit bash tests/dotreplit-pin.sh
 ```

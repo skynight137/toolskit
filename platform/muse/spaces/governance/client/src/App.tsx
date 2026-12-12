@@ -20,8 +20,13 @@ const FIELDS = actionFields<typeof Actions>();
 // preview and editor (highlight.js core + selected grammars), and
 // the preview-by-size rule (any file ≤512 KB reviewable inline:
 // text as text, true binary as hex dump; above 512 KB a truncated
-// preview with notice + full download, editing disabled).
-export const GOV_VERSION = "1.3.1";
+// preview with notice + full download, editing disabled). 1.3.1:
+// blank-line check from source text (CodeQL). 1.4.0: File Manager
+// copy to clipboard — "Salin isi" (full text content) and "Salin
+// path absolut" (/home/hatch/…) from the preview action row and
+// the per-item ⋯ menu, with toast + "Tersalin" feedback. 1.4.1:
+// 1.4.0 copy features merged onto the 1.3.1 template (zod 4.6.6).
+export const GOV_VERSION = "1.4.1";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
@@ -698,8 +703,8 @@ function SectionGuide(props: {
     skills: (
       <p>
         Skill yang terindeks dari tiga asal: PLATFORM = /opt/muse/skills
-        (bawaan platform), USER = ~/skills (buatan
-        sendiri), PROJECT = ~/workspace/.agents/skills (level project).
+        (bawaan platform), USER = ~/workspace/custom-skills (buatan
+        sendiri), PROJECT = ~/skills (bundle MUSEAGENT).
         TAGS berasal dari metadata frontmatter SKILL.md masing-masing
         skill.
       </p>
@@ -717,7 +722,8 @@ function SectionGuide(props: {
       <p>
         File manager untuk berkas asli di VM ini, root-nya /home/hatch
         (~) — bukan snapshot: daftar folder, pratinjau, dan semua
-        tindakan (unggah, unduh, sunting teks, word wrap, bookmark,
+        tindakan (unggah, unduh, sunting teks, salin isi / path
+        absolut ke clipboard, word wrap, bookmark,
         arsip zip / tar.gz, ganti nama, hapus, buat folder, SHA-256)
         bekerja langsung pada filesystem host saat itu juga. Bookmark
         adalah satu-satunya state tab ini yang disimpan panel (jalur +
@@ -852,8 +858,15 @@ function SectionGuide(props: {
         folder baru, ikon unggah mengunggah berkas (menanyakan dulu
         sebelum menimpa berkas yang sudah ada), dan ikon mata menampilkan
         berkas tersembunyi (dotfiles). Menu ⋯ di tiap baris: pratinjau,
-        unduh, bookmark, arsipkan, ganti nama, hapus — hapus folder
-        beserta isinya butuh centang eksplisit di dialognya. Di
+        unduh, salin isi (berkas teks — isi penuh ke clipboard, biner /
+        media ditolak dengan pemberitahuan), salin path absolut
+        (/home/hatch/… untuk berkas maupun folder), bookmark,
+        arsipkan, ganti nama, hapus — hapus folder
+        beserta isinya butuh centang eksplisit di dialognya. Tombol
+        Salin isi dan Salin path yang sama ada di baris aksi pratinjau
+        (saat menyunting, Salin isi menyalin draf yang belum disimpan;
+        pratinjau terpotong tetap menyalin isi penuh, maks 8 MB), dan
+        keduanya memberi pemberitahuan setelah tersalin. Di
         pratinjau teks / kode ada tombol Wrap untuk menghidupkan /
         mematikan word wrap (pilihan tersimpan di peramban), tombol
         Baris untuk nomor baris, dan tombol Warna untuk syntax
@@ -3593,7 +3606,7 @@ function SkillsSection({
   const platformCount = state.skills.filter((s) => s.origin === "platform").length;
   const userCount = state.skills.filter((s) => s.origin === "user").length;
   const projectCount = state.skills.filter((s) => s.origin === "project").length;
-  /** PLATFORM = /opt/muse/skills; USER = ~/skills; PROJECT = ~/workspace/.agents/skills. */
+  /** PLATFORM = /opt/muse/skills; USER = ~/workspace/custom-skills; PROJECT = ~/skills. */
   const originBadge = (s: State["skills"][number]) =>
     s.origin === "platform" ? (
       <span
@@ -3607,7 +3620,7 @@ function SkillsSection({
       <span
         className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
         style={{ borderRadius: 3, borderColor: "var(--go)", color: "var(--go)" }}
-        title="Skill project — ~/workspace/.agents/skills"
+        title="Skill project — ~/skills (bundle MUSEAGENT)"
       >
         PROJECT
       </span>
@@ -3615,7 +3628,7 @@ function SkillsSection({
       <span
         className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
         style={{ borderRadius: 3, borderColor: "var(--accent)", color: "var(--accent-ink)" }}
-        title="Skill user — ~/skills"
+        title="Skill user — ~/workspace/custom-skills"
       >
         USER
       </span>

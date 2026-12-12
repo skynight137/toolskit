@@ -31,7 +31,15 @@
 // text renders/edits as text, true binary renders as a hex dump);
 // above the limit the preview is truncated at 512 KB with a clear
 // notice + full-download button, and editing is disabled so a
-// save can never overwrite the file with its truncated head.
+// save can never overwrite the file with its truncated head;
+// (6) copy to clipboard — "Salin isi" copies a text file's full
+// content (from the preview action row and the per-item ⋯ menu;
+// a truncated preview fetches the whole file via the download
+// action first, capped at 8 MB, and binary/media content is
+// refused with a notice instead of copying a hex dump), and
+// "Salin path absolut" copies /home/hatch/<rel> for a file or
+// folder (same two places). Both confirm via the notice toast,
+// and the preview buttons briefly flip to "Tersalin".
 //
 // Panel integration (2026-12-12, operator review): there is NO refresh
 // button of its own anymore — the panel's global Refresh is the only
@@ -72,6 +80,7 @@ Bookmark,
 BookmarkCheck,
 Check,
 ChevronRight,
+ClipboardCopy,
 Download,
 Eye,
 File,
@@ -87,6 +96,7 @@ MoreVertical,
 Music,
 Palette,
 Pencil,
+Route,
 Trash2,
 WrapText,
 X,
@@ -209,6 +219,124 @@ function formatDate(ms: number): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(ms));
+}
+
+/** Absolute host path for a root-relative FM path ('' = the root). */
+function absPath(rel: string): string {
+  return rel ? `/home/hatch/${rel}` : "/home/hatch";
+}
+
+/** Copy text to the clipboard; false when the browser refuses
+ *  (sandboxed iframe without clipboard permission, non-secure
+ *  context, …). Falls back to a hidden textarea + execCommand
+ *  for contexts where the async Clipboard API is unavailable. */
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the execCommand path.
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Copy text that still has to be fetched. ClipboardItem accepts a
+ *  promise, which keeps the click's user activation alive while
+ *  the fetch runs (a plain writeText after an await can be
+ *  refused for losing activation). A fetch failure is rethrown so
+ *  the caller can show its real message; only a clipboard refusal
+ *  returns false. */
+async function copyPromiseToClipboard(p: Promise<string>): Promise<boolean> {
+  let fetchError: unknown = null;
+  const tracked = p.catch((e: unknown) => {
+    fetchError = e;
+    throw e;
+  });
+  try {
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": tracked.then(
+            (t) => new Blob([t], { type: "text/plain" }),
+          ),
+        }),
+      ]);
+      return true;
+    }
+  } catch {
+    if (fetchError) throw fetchError;
+    // ClipboardItem path refused — try the plain write below.
+  }
+  try {
+    return await copyToClipboard(await p);
+  } catch (e) {
+    if (fetchError) throw fetchError;
+    throw e;
+  }
+}
+
+/** Cap for "Salin isi": past this, clipboard payloads get unwieldy
+ *  on a phone — the notice points at Unduh instead. */
+const FM_COPY_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Full text content of a file for "Salin isi". The preview action
+ *  decides text-vs-binary by content (same sniff as the preview
+ *  rule), so a hex dump is never copied as if it were the file;
+ *  a truncated preview (>512 KB) fetches the whole file through
+ *  the download action and decodes it as UTF-8. Throws with an
+ *  operator-facing message when there is nothing sensible to copy. */
+async function fetchTextContent(relPath: string): Promise<string> {
+  const prev = await api.fmPreviewFile({ path: relPath });
+  if (prev.encoding !== "text" || prev.category === "binary") {
+    throw new Error(
+      "Isi berkas ini bukan teks (biner/media) — tidak ada yang disalin. Gunakan Unduh untuk mengambil berkasnya.",
+    );
+  }
+  if (!prev.truncated) {
+    if (!prev.content)
+      throw new Error("Berkas kosong — tidak ada isi untuk disalin.");
+    return prev.content;
+  }
+  if (prev.size > FM_COPY_MAX_BYTES) {
+    throw new Error(
+      `Isi berkas ini ${humanSize(prev.size)} — terlalu besar untuk disalin ke clipboard (maks ${humanSize(FM_COPY_MAX_BYTES)}). Gunakan Unduh.`,
+    );
+  }
+  const full = await api.fmDownloadFile({ path: relPath });
+  let text: string;
+  try {
+    const bin = atob(full.content);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(
+      "Isi berkas ini bukan teks UTF-8 yang valid — tidak ada yang disalin. Gunakan Unduh untuk mengambil berkasnya.",
+    );
+  }
+  if (!text) throw new Error("Berkas kosong — tidak ada isi untuk disalin.");
+  if (text.includes("\0")) {
+    throw new Error(
+      "Isi berkas ini biner — tidak ada yang disalin. Gunakan Unduh untuk mengambil berkasnya.",
+    );
+  }
+  return text;
 }
 
 function EntryIcon({ entry, className }: { entry: Entry; className?: string }) {
@@ -852,6 +980,7 @@ function PreviewPane({
   onDelete,
   onSaved,
   onError,
+  onNotice,
   bookmarked,
   onToggleBookmark,
   onArchive,
@@ -864,6 +993,8 @@ function PreviewPane({
   onDelete: (entry: Entry) => void;
   onSaved: () => void;
   onError: (msg: string) => void;
+  /** Success/info toast (same surface as onError). */
+  onNotice: (msg: string) => void;
   bookmarked: boolean;
   onToggleBookmark: () => void;
   onArchive: (entry: Entry) => void;
@@ -984,6 +1115,77 @@ function PreviewPane({
   const editorContent = draft.length > 65_536 ? deferredDraft : draft;
   const editorLines = editorContent.replace(/\r\n?/g, "\n").split("\n").length;
 
+  // Copy feedback: the clicked button flips to "Tersalin" for a
+  // couple of seconds, on top of the notice toast.
+  const [copied, setCopied] = useState<"content" | "path" | null>(null);
+  const [copyingContent, setCopyingContent] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+  const flashCopied = (kind: "content" | "path") => {
+    setCopied(kind);
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setCopied(null), 2000);
+  };
+
+  const handleCopyPath = async () => {
+    const abs = absPath(fullPath);
+    if (await copyToClipboard(abs)) {
+      flashCopied("path");
+      onNotice(`Path absolut tersalin: ${abs}`);
+    } else {
+      onNotice(
+        "Gagal menyalin path ke clipboard — peramban menolak akses clipboard.",
+      );
+    }
+  };
+
+  const handleCopyContent = async () => {
+    if (copyingContent) return;
+    setCopyingContent(true);
+    try {
+      let ok: boolean;
+      if (editing) {
+        // Copy what is on screen: the unsaved draft.
+        if (!draft) {
+          onNotice("Draf kosong — tidak ada isi untuk disalin.");
+          return;
+        }
+        ok = await copyToClipboard(draft);
+      } else if (data?.truncated) {
+        // The preview only holds the first 512 KB; fetch the
+        // whole file so the clipboard never gets a silent head.
+        ok = await copyPromiseToClipboard(fetchTextContent(fullPath));
+      } else {
+        if (!textContent) {
+          onNotice("Berkas kosong — tidak ada isi untuk disalin.");
+          return;
+        }
+        ok = await copyToClipboard(textContent);
+      }
+      if (ok) {
+        flashCopied("content");
+        onNotice(
+          editing
+            ? `Isi draf ${entry.name} tersalin ke clipboard (belum disimpan).`
+            : `Isi ${entry.name} tersalin ke clipboard.`,
+        );
+      } else {
+        onNotice(
+          "Gagal menyalin isi ke clipboard — peramban menolak akses clipboard.",
+        );
+      }
+    } catch (e) {
+      onNotice(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCopyingContent(false);
+    }
+  };
+
   return (
     <section aria-label={`Pratinjau ${entry.name}`}>
       <div className="flex items-center gap-2">
@@ -1018,6 +1220,49 @@ function PreviewPane({
         >
           <Download className="h-4 w-4" aria-hidden />
           Unduh
+        </button>
+        {textLike && !isBinaryDump ? (
+          <button
+            type="button"
+            onClick={() => void handleCopyContent()}
+            disabled={copyingContent}
+            aria-label={`Salin isi berkas ${entry.name} ke clipboard`}
+            className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] border px-3 text-sm font-medium disabled:opacity-50"
+            style={{
+              borderColor:
+                copied === "content" ? "var(--go)" : "var(--border)",
+              color: copied === "content" ? "var(--go)" : "var(--text)",
+            }}
+          >
+            {copied === "content" ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : (
+              <ClipboardCopy className="h-4 w-4" aria-hidden />
+            )}
+            {copyingContent
+              ? "Menyalin…"
+              : copied === "content"
+                ? "Tersalin"
+                : "Salin isi"}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => void handleCopyPath()}
+          aria-label={`Salin path absolut ${entry.name} ke clipboard`}
+          title={absPath(fullPath)}
+          className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] border px-3 text-sm font-medium"
+          style={{
+            borderColor: copied === "path" ? "var(--go)" : "var(--border)",
+            color: copied === "path" ? "var(--go)" : "var(--text)",
+          }}
+        >
+          {copied === "path" ? (
+            <Check className="h-4 w-4" aria-hidden />
+          ) : (
+            <Route className="h-4 w-4" aria-hidden />
+          )}
+          {copied === "path" ? "Tersalin" : "Salin path"}
         </button>
         <button
           type="button"
@@ -1420,6 +1665,36 @@ export function FileManagerSection(props: {
   const downloadEntry = (entry: Entry) =>
     downloadPathMut.mutate(joinPath(path, entry.name));
 
+  // Copy actions (menu ⋯): absolute path for file/folder, full
+  // text content for files. Feedback is the notice toast (the
+  // menu closes on click, so there is no button left to flip).
+  const copyAbsPathEntry = async (entry: Entry) => {
+    const abs = absPath(joinPath(path, entry.name));
+    if (await copyToClipboard(abs)) {
+      setNotice(`Path absolut tersalin: ${abs}`);
+    } else {
+      setNotice(
+        "Gagal menyalin path ke clipboard — peramban menolak akses clipboard.",
+      );
+    }
+  };
+  const copyContentEntry = async (entry: Entry) => {
+    try {
+      const ok = await copyPromiseToClipboard(
+        fetchTextContent(joinPath(path, entry.name)),
+      );
+      if (ok) {
+        setNotice(`Isi ${entry.name} tersalin ke clipboard.`);
+      } else {
+        setNotice(
+          "Gagal menyalin isi ke clipboard — peramban menolak akses clipboard.",
+        );
+      }
+    } catch (e) {
+      showError(errMsg(e));
+    }
+  };
+
   // Bookmarks: full root-relative paths persisted server-side
   // (fm_bookmarks). Toggle = add when absent, remove when present.
   const bookmarksQ = useQuery({
@@ -1707,6 +1982,7 @@ export function FileManagerSection(props: {
               onDelete={(e) => setDeleteFor(e)}
               onSaved={invalidateList}
               onError={showError}
+              onNotice={setNotice}
             />
           </div>
         ) : (
@@ -1901,6 +2177,32 @@ export function FileManagerSection(props: {
                       },
                     ]
                   : []),
+                // "Salin isi" only where the content can be text:
+                // text/code by name, plus unknown extensions
+                // (category "file" — the content sniff in
+                // fetchTextContent decides, binary is refused
+                // with a notice). Known media/archive/pdf never.
+                ...(menuFor.kind === "file" &&
+                !["image", "video", "audio", "pdf", "archive"].includes(
+                  menuFor.category,
+                )
+                  ? [
+                      {
+                        label: "Salin isi",
+                        icon: (
+                          <ClipboardCopy className="h-4 w-4" aria-hidden />
+                        ),
+                        run: () => void copyContentEntry(menuFor),
+                        danger: false,
+                      },
+                    ]
+                  : []),
+                {
+                  label: "Salin path absolut",
+                  icon: <Route className="h-4 w-4" aria-hidden />,
+                  run: () => void copyAbsPathEntry(menuFor),
+                  danger: false,
+                },
                 {
                   label: bookmarkByPath.has(joinPath(path, menuFor.name))
                     ? "Hapus bookmark"

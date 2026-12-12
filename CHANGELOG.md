@@ -10,7 +10,18 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — Governance template zod 4.4.3 → 4.6.6 (+ `overrides`
+- `(this commit)` — Governance Space v1.4.1: File Manager copy to
+  clipboard merged onto the v1.3.1 template. "Salin isi" copies a
+  text file's full content from the preview action row and the
+  per-item ⋯ menu (truncated >512 KB preview still copies full
+  content, max 8 MB; binary/media rejected with a notice; while
+  editing it copies the draft), "Salin path absolut" copies the
+  `/home/hatch/…` path for a file or folder from preview and ⋯
+  menu; toast feedback + preview button flips to a green-check
+  "Tersalin" for 2 s. Built live on muse-zoro as v1.4.0, merged
+  here without regressing the 1.3.1 blank-line security fix or
+  zod 4.6.6.
+- `dbb33e8` — Governance template zod 4.4.3 → 4.6.6 (+ `overrides`
   forcing the transitive `@hatch/space-sdk` copy), closing Dependabot
   GHSA-mrhx-c7xc-m3w5 (high) on the template manifest.
 - `162f91c` — CodeQL critical/high fixes (first default-setup scan):

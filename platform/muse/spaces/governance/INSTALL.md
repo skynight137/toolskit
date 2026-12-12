@@ -1,6 +1,6 @@
 # Governance — install di VM Muse lain
 
-Template Space Governance (slug `governance`), **v1.3.0**. Source awal dari
+Template Space Governance (slug `governance`), **v1.4.1**. Source awal dari
 muse-hop, 2026-12-04; File Manager digabung sebagai tab FILE MANAGER di
 muse-zoro, 2026-12-12 (review Xi: passed). Satu Space membawa semua fitur —
 tidak perlu Space File Manager terpisah, dan `tools/file-manager.js` yang
@@ -11,7 +11,10 @@ Tab FILE MANAGER: browse `/home/hatch` (breadcrumb + go-to-path), preview
 teks/kode dengan nomor baris + syntax highlighting + toggle word wrap,
 edit inline, upload/download, rename, delete, mkdir, SHA-256, dotfiles
 toggle, sorting, bookmark full-path persisten (bookmark file langsung
-membuka preview-nya), archive dir/file ke `.zip`/`.tar.gz`. Aturan
+membuka preview-nya), archive dir/file ke `.zip`/`.tar.gz`, salin isi
+berkas teks ke clipboard ("Salin isi", isi penuh maks 8 MB, dari preview
+dan menu ⋯) dan salin path absolut ("Salin path absolut", berkas/folder).
+Aturan
 preview: semua file ≤512 KB bisa di-review apa pun jenisnya (biner sejati
 sebagai hex dump); di atas 512 KB preview terpotong + download isi penuh.
 Refresh global sadar-tab: refresh di File Manager tidak me-rescan tab lain.

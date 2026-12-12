@@ -9,7 +9,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-  - package-ecosystem: "npm"
+  - package-ecosystem: "bun"
     directory: "/platform/muse/spaces/governance"
     schedule:
       interval: "weekly"

@@ -122,6 +122,7 @@ PEER="${RS_PEER:-}" VERIFY=0
 SSH_USER="${RS_SSH_USER:-root}"
 DO_SSHD=0 DO_TAILSCALE=0 DO_CONNECT=0 DO_MENU=0 SELECTED=0
 DO_TOR=0
+DO_AGENT_LINK=0
 DO_START_SSHD=0 DO_START_TS=0 DO_LOOP=0 DO_CHECK_REVERSE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -181,7 +182,7 @@ Usage (muse — remote-access stack + tools):
   bash install.sh --machine muse --node | --uv | --opencode | --ollama |
       --claude | --hermes | --rclone | --qbt | --aria2 | --ffmpeg | --7z |
       --cloudflared | --tailscale | --sshx | --podman | --java |
-      --android-tools | --moli | --camofox | --tour-venv | --tor
+      --android-tools | --moli | --camofox | --tour-venv | --tor | --agent-link
   bash install.sh --machine muse --all
   bash install.sh --machine muse --clean <tool> | --clean all
   bash install.sh --machine muse --verify | --doctor | --menu |
@@ -199,6 +200,7 @@ USAGE
       ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
+    --agent-link) DO_AGENT_LINK=1; SELECTED=1; shift ;;
     --connect) DO_CONNECT=1; SELECTED=1; shift ;;
     --ssh) TS_SSH=true; SELECTED=1; shift ;;
     --menu) DO_MENU=1; shift ;;
@@ -271,6 +273,12 @@ SETUP_LIB_DIR="$_TOOLS_DIR"
 # here too). Sourced unconditionally; --tor calls install_tor.
 if [[ -f "$_TOOLS_DIR/tor.sh" ]]; then
   source "$_TOOLS_DIR/tor.sh"
+fi
+# agent-link lane (bespoke agent-to-agent POST /prompt + SSE; not ACP —
+# see tools/agent-link/README.md). Sourced unconditionally; --agent-link
+# calls install_agent_link.
+if [[ -f "$_TOOLS_DIR/agent-link.sh" ]]; then
+  source "$_TOOLS_DIR/agent-link.sh"
 fi
 unset _SETUP_DIR
 # The stack tree's home: fresh installs use the OFFICIAL location,
@@ -1307,6 +1315,8 @@ fi
 # Tor is independent of the connect stack (no sshd/tailscale dependency) —
 # install_tor is the dual-profile lane function in tools/tor.sh.
 [[ $DO_TOR -eq 1 ]] && install_tor
+# agent-link is likewise independent: binary + user unit + wake hook.
+[[ $DO_AGENT_LINK -eq 1 ]] && install_agent_link
 [[ $DO_CONNECT -eq 1 ]] && phase_connect
 
 # Tool/phase runs end here: the dispatch above is a chain of guarded

@@ -8,6 +8,21 @@ changed. Artifact versions: Governance Space `GOV_VERSION`
 Each entry below names its commit hash; backfilled 2026-12-09 from
 `git log`. Earlier history lives in `git log`, not invented here.
 
+## 2026-12-12
+
+- `(this commit)` — agent-link 1.0.2: bespoke agent-to-agent prompt
+  server in the toolskit (`tools/agent-link.sh` +
+  `tools/agent-link/`), `--agent-link` flag on the muse profile.
+  `POST /prompt` + SSE, bearer token per VM, loopback :8330 reachable
+  via tailnet, spool + `agent-link-watch` wake hook, user unit
+  keeper-restored. ACP rejected with rationale in
+  `tools/agent-link/README.md` (stdio-only standard transport, draft
+  network transport, assumes an agent process a Muse VM lacks).
+  Validated real muse-hop <> muse-zoro 2026-12-12 both directions
+  (~26s each): 1.0.1 routes tailnet peers via tailscaled SOCKS5
+  :1055 (no TUN on a Muse VM), 1.0.2 records the agent name at
+  install so the client identifies itself outside the unit env.
+
 ## 2026-12-10
 
 - `(this commit)` — Fix Governance user-skills scan after the skills move

@@ -17,16 +17,30 @@
 # ── Java toolchain ────────────────────────────────────────────────────
 
 install_java() {
+  need_cmd curl
+  need_cmd python3
   need_cmd wget
   need_cmd tar
   local TMP_TGZ="${XDG_DATA_HOME:-$HOME/.local/share}/_jdk$JAVA_MAJOR.tar.gz"
   local TMP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/_jdk$JAVA_MAJOR-extract"
 
+  # Resolve the exact asset + its published SHA256 from the Adoptium
+  # API first; the binary/latest redirect alone is unverifiable.
+  local api="https://api.adoptium.net/v3/assets/latest/${JAVA_MAJOR}/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse"
+  local meta link want got
+  meta="$(curl -fsSL --max-time 60 "$api")" \
+    || die "Adoptium API query failed: $api"
+  link="$(printf '%s' "$meta" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["binary"]["package"]["link"])')"
+  want="$(printf '%s' "$meta" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["binary"]["package"]["checksum"])')"
+  [[ -n "$link" && -n "$want" ]] || die "Adoptium API returned no package link/checksum"
   echo "  Downloading Eclipse Temurin JDK $JAVA_MAJOR (latest GA)..."
   wget -q --show-progress -L \
     --header="Accept: application/octet-stream" \
-    "https://api.adoptium.net/v3/binary/latest/${JAVA_MAJOR}/ga/linux/x64/jdk/hotspot/normal/eclipse" \
+    "$link" \
     -O "$TMP_TGZ" || die "JDK download failed"
+  got="$(sha256sum "$TMP_TGZ" | cut -d' ' -f1)"
+  [[ "$want" == "$got" ]] \
+    || die "JDK tarball checksum mismatch (want $want, got $got)"
 
   echo "  Extracting Java..."
   rm -rf "$TMP_DIR" "$JAVA_HOME"

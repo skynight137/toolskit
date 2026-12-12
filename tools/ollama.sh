@@ -15,8 +15,13 @@ install_ollama() {
         export PATH="$zstd_bin:$PATH"
       fi
     elif command -v apt-get >/dev/null 2>&1; then
-      apt-get update -qq 2>/dev/null || true
-      apt-get install -y zstd 2>/dev/null || true
+      # Hard-fail, never silenced: a swallowed apt failure (lock held
+      # by post-restart os-intent replay) once surfaced only as the
+      # generic "ollama needs zstd" die below. Wait for the lock.
+      apt-get -o DPkg::Lock::Timeout=180 update -qq \
+        || die "apt-get update failed (zstd prerequisite)"
+      apt-get -o DPkg::Lock::Timeout=180 install -y zstd \
+        || die "apt-get install zstd failed (ollama prerequisite)"
     fi
   fi
   command -v zstd >/dev/null || die "ollama needs zstd (muse: apt-get install -y zstd; repl: Nix store)"

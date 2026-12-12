@@ -9,6 +9,10 @@ NODE_MAJOR="26"
 ANDROID_PLATFORM="android-37.0"
 ANDROID_BUILD_TOOLS="37.0.0"
 CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+# Google publishes no checksum file next to the zip; size + SHA256 pins
+# computed from the official download, move with the URL above.
+CMDLINE_TOOLS_SIZE="153607504"
+CMDLINE_TOOLS_SHA256="2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258"
 JAVA_TOOL_OPTS_VALUE="-XX:-UsePerfData --enable-native-access=ALL-UNNAMED"
 # uv: pinned release, installed from the versioned GitHub tarball
 # (astral-sh/uv) with its published .sha256 sidecar — no installer
@@ -80,6 +84,7 @@ TS_PKGS_BASE="https://pkgs.tailscale.com/stable"
 # (checked: v0.4.1 has none); the canonical artifact is the versionless S3
 # tarball the sshx.io/get script pulls. No checksum published.
 SSHX_DOWNLOAD_BASE="https://s3.amazonaws.com/sshx"
+SSHX_VERSION="0.4.1"
 
 # The tour client's playwright pin — the version proven for the tour
 # venv (tools/tour-venv.sh). Playwright is the tour's own runtime,

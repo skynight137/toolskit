@@ -123,6 +123,7 @@ install_cmdline_tools() {
   echo "  Downloading cmdline-tools..."
   wget -q --show-progress -O "$TMP_ZIP" "$CMDLINE_TOOLS_URL" \
     || die "cmdline-tools download failed"
+  verify_pinned_asset "$TMP_ZIP" "$CMDLINE_TOOLS_SIZE" "$CMDLINE_TOOLS_SHA256" "cmdline-tools"
   echo "  Extracting cmdline-tools..."
   mkdir -p "$TMP_DIR"
   unzip -q -o "$TMP_ZIP" -d "$TMP_DIR"

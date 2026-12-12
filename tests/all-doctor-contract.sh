@@ -48,6 +48,18 @@ for tool in node uv 7z rclone ffmpeg cloudflared sshx aria2c claude \
 done
 need platform/ibox/profile-ibox.sh 'verify FAILED' "ibox verify fails on skew"
 
+# Supply chain: no curl|sh anywhere; checksum verification per lane.
+if grep -rnE 'curl[^|]*\| *(sh|bash)' platform tools install.sh \
+     | grep -vE ':[0-9]+: *#'; then
+  echo "FAIL: curl|sh installer present"; fail=1
+fi
+need tools/node.sh 'SHASUMS256' "node verifies SHASUMS256"
+need tools/java.sh 'checksum' "java verifies Adoptium checksum"
+need tools/android.sh 'verify_pinned_asset "\$TMP_ZIP"' "cmdline-tools pin-verified"
+need tools/sshx.sh 'verify_pinned_asset "\$tmp" "\$\(sshx_asset_size\)"' "sshx pin-verified"
+need platform/ibox/profile-ibox.sh 'TS_PKGS_BASE/\$_tar' "ibox tailscale pinned tarball"
+need tools/ollama.sh 'DPkg::Lock::Timeout' "ollama zstd apt hard-fails with lock wait"
+
 if (( fail )); then
   echo "FAIL: all/doctor contract"
   exit 1

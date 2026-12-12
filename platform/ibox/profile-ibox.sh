@@ -443,9 +443,35 @@ phase_ts() {
     ok "tailscaled active"
     return 0
   fi
-  step "installing tailscale (official installer)"
-  curl -fsSL https://tailscale.com/install.sh | sh \
-    || die "tailscale installer failed"
+  # Pinned tarball, never curl|sh: same TS_VERSION + published .sha256
+  # sidecar as the muse/repl lane. The tarball ships the systemd unit.
+  step "installing tailscale $TS_VERSION (pinned tarball)"
+  local _arch _tar _tmp _want _got
+  case "$(uname -m)" in
+    x86_64|amd64)   _arch="amd64" ;;
+    aarch64|arm64)  _arch="arm64" ;;
+    *)              die "tailscale: unsupported arch $(uname -m)" ;;
+  esac
+  _tar="tailscale_${TS_VERSION}_${_arch}.tgz"
+  _tmp="$(mktemp -d)"
+  curl -fsSL "$TS_PKGS_BASE/$_tar" -o "$_tmp/$_tar" \
+    || die "tailscale tarball download failed"
+  _want="$(curl -fsSL "$TS_PKGS_BASE/$_tar.sha256" | cut -d' ' -f1)" \
+    || die "tailscale checksum download failed"
+  _got="$(sha256sum "$_tmp/$_tar" | cut -d' ' -f1)"
+  [[ -n "$_want" && "$_want" == "$_got" ]] \
+    || die "tailscale tarball checksum mismatch (want $_want, got $_got)"
+  tar --no-same-owner -xzf "$_tmp/$_tar" -C "$_tmp" \
+    || die "tailscale tarball extract failed"
+  local _dir="$_tmp/tailscale_${TS_VERSION}_${_arch}"
+  $SUDO install -m 0755 "$_dir/tailscale" "$_dir/tailscaled" /usr/local/bin/ \
+    || die "tailscale binary install failed"
+  $SUDO install -m 0644 "$_dir/systemd/tailscaled.service" /etc/systemd/system/ \
+    || die "tailscaled unit install failed"
+  $SUDO install -m 0644 "$_dir/systemd/tailscaled.defaults" /etc/default/tailscaled \
+    || die "tailscaled defaults install failed"
+  rm -rf "$_tmp"
+  $SUDO systemctl daemon-reload
   $SUDO systemctl enable --now tailscaled \
     || die "could not start tailscaled"
   ok "tailscaled installed + active ($(tailscale version 2>/dev/null | head -1))"

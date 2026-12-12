@@ -90,25 +90,27 @@ hermes_stage_tarball() {
     git -c gc.auto=0 -c maintenance.auto=false update-ref HEAD "$(git -c gc.auto=0 -c maintenance.auto=false rev-parse "$tag^{commit}")" && \
     git -c gc.auto=0 -c maintenance.auto=false read-tree HEAD ) \
     || { echo "  tarball: git plumbing failed"; rm -rf "$stage"; return 1; }
-  rm -rf "$HERMES_HOME/hermes-agent"
-  mv "$stage" "$HERMES_HOME/hermes-agent" \
-    || { echo "  tarball: publish failed"; rm -rf "$stage"; return 1; }
+  # Do NOT publish yet: the caller wipes HERMES_HOME only after staging
+  # AND the installer download both succeeded, so a failed download
+  # cannot destroy the previous install/state.
   _hermes_tag="$tag"
+  _hermes_stage="$stage"
   return 0
 }
 
 install_hermes() {
   step "Hermes Agent (AI agent assistant)"
   need_cmd curl git
-  rm -rf "$HERMES_HOME"
-  rm -f "$XDG_BIN_HOME/hermes" "$XDG_BIN_HOME/hermes-agent" "$XDG_BIN_HOME/hermes-acp"
-  mkdir -p "$HERMES_HOME" "$XDG_BIN_HOME"
+  mkdir -p "$XDG_BIN_HOME" "$XDG_DATA_HOME"
 
+  # Stage BEFORE wiping: tarball staging and the installer download
+  # both complete while the previous HERMES_HOME is still intact, so
+  # a network failure cannot destroy the existing install/state.
   # Tarball-first (toolskit standard): stage the checkout from the
   # release tarball so the upstream installer takes its existing-
   # checkout path and skips its ~20 min blobless clone. On staging
   # failure, warn and fall through to the installer clone (old path).
-  local _hermes_tag="" _hermes_source="installer-clone"
+  local _hermes_tag="" _hermes_stage="" _hermes_source="installer-clone"
   if hermes_stage_tarball; then
     _hermes_source="tarball $_hermes_tag"
     echo "  checkout staged from tarball ($_hermes_tag) — installer will skip its clone"
@@ -120,6 +122,15 @@ install_hermes() {
   curl -fsSL "$HERMES_INSTALL_URL" -o "$installer" \
     || die "could not download Hermes installer: $HERMES_INSTALL_URL"
   chmod +x "$installer"
+
+  # Everything downloadable is on disk; now the fresh-install wipe.
+  rm -rf "$HERMES_HOME"
+  rm -f "$XDG_BIN_HOME/hermes" "$XDG_BIN_HOME/hermes-agent" "$XDG_BIN_HOME/hermes-acp"
+  mkdir -p "$HERMES_HOME"
+  if [[ -n "$_hermes_stage" ]]; then
+    mv "$_hermes_stage" "$HERMES_HOME/hermes-agent" \
+      || die "could not publish staged Hermes checkout"
+  fi
 
   # The installer places the `hermes` launcher in `$HOME/.local/bin` and only
   # appends that dir to `$HOME/.bashrc` when it is NOT on PATH. We

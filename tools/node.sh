@@ -35,6 +35,15 @@ install_node() {
   else
     curl -fL --progress-bar -o "$tmp" "$url" || die "Node.js download failed"
   fi
+  # Verify against the release's published SHASUMS256.txt (same dir).
+  local sums="$XDG_DATA_HOME/_node-shasums.txt" want got
+  curl -fsSL "${idx}SHASUMS256.txt" -o "$sums" \
+    || die "Node.js SHASUMS256.txt download failed"
+  want="$(grep -F "  $tar" "$sums" | cut -d' ' -f1 | head -1)"
+  got="$(sha256sum "$tmp" | cut -d' ' -f1)"
+  rm -f "$sums"
+  [[ -n "$want" && "$want" == "$got" ]] \
+    || die "Node.js tarball checksum mismatch (want $want, got $got)"
 
   rm -rf "$NODE_DIR"
   mkdir -p "$NODE_DIR"

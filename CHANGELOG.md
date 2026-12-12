@@ -10,7 +10,17 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — CI/security (gap-audit batch 2): workflow gets
+- `(this commit)` — supply chain (gap-audit batch 3): ibox Tailscale
+  installs the pinned `TS_VERSION` tarball with published `.sha256`
+  verification instead of `curl | sh` (no curl|sh left anywhere);
+  Hermes stages the tarball checkout and downloads its installer
+  BEFORE wiping `HERMES_HOME`, so a network failure cannot destroy
+  the previous install; Node verifies `SHASUMS256.txt`; Java resolves
+  the exact Temurin asset + published SHA256 via the Adoptium API;
+  Android cmdline-tools and sshx gain size+SHA256 pins computed from
+  the official downloads; Ollama's zstd apt install hard-fails with a
+  dpkg lock wait instead of `|| true` silence.
+- `45d70e8` — CI/security (gap-audit batch 2): workflow gets
   least-privilege `permissions: contents: read` (clears the 5 CodeQL
   missing-workflow-permissions warnings); paths-filter `shared` now
   covers all of `platform/_common/**` including `versions.sh`, so a

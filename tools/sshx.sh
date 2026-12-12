@@ -24,6 +24,23 @@ sshx_asset_name() {
   esac
 }
 
+# Size + SHA256 pins of the official S3 tarballs (no checksum asset
+# upstream); they move with SSHX_VERSION in versions.sh.
+sshx_asset_size() {
+  case "$(uname -m)" in
+    x86_64|amd64)   echo "2938647" ;;
+    aarch64|arm64)  echo "2679001" ;;
+    *)              die "sshx: unsupported arch $(uname -m)" ;;
+  esac
+}
+sshx_asset_sha256() {
+  case "$(uname -m)" in
+    x86_64|amd64)   echo "faa53abd902f4391acbcba696c55052cd6553534bd4907305d4caca192430ef2" ;;
+    aarch64|arm64)  echo "775d9a09aa7c770c5e6de5f2774b67f9df09155cdf86544d9d457f3f72e6701d" ;;
+    *)              die "sshx: unsupported arch $(uname -m)" ;;
+  esac
+}
+
 install_sshx() {
   step "sshx (collaborative web terminal)"
   need_cmd curl
@@ -38,6 +55,7 @@ install_sshx() {
 
   echo "  Downloading $asset"
   curl -fsSL "$url" -o "$tmp" || die "sshx download failed: $url"
+  verify_pinned_asset "$tmp" "$(sshx_asset_size)" "$(sshx_asset_sha256)" "sshx ($asset)"
 
   rm -rf "$tmpdir"
   mkdir -p "$tmpdir"

@@ -779,12 +779,18 @@ function CodeLines({
           language: lang,
           ignoreIllegals: true,
         }).value;
-        return splitHighlightedLines(html).map((htmlLine) => ({
-          html:
-            htmlLine.replace(/<[^>]*>/g, "") === ""
-              ? `${htmlLine}&nbsp;`
-              : htmlLine,
-        }));
+        // Blank-line check reads the source text line, never strips tags
+        // from the highlighted HTML (that is not a sanitizer).
+        const textLines = normalized.split("\n");
+        return splitHighlightedLines(html).map((htmlLine, i) => {
+          const text = textLines[i];
+          return {
+            html:
+              text != null && text.trim() === ""
+                ? `${htmlLine}&nbsp;`
+                : htmlLine,
+          };
+        });
       } catch {
         // Grammar blew up on this input — plain lines still render.
       }

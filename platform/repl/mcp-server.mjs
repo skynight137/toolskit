@@ -55,7 +55,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 const DEFAULT_PORT = 16810;
 const DEFAULT_HOST = "127.0.0.1";
 const PROTOCOLS = new Set(["2025-11-25", "2025-06-18", "2025-03-26"]);
@@ -277,6 +277,11 @@ function nodeIdentity() {
 function runExec(requestId, command, timeoutMs) {
   return new Promise((resolve) => {
     const started = Date.now();
+    // Intentional: remote command execution IS this server's purpose. The
+    // command comes from the MCP client, and the trust boundary is the
+    // loopback-only bind (enforced above) plus the Tailscale ACL (only
+    // tag:muse may dial this port) — see the trust model in the header.
+    // codeql[js/command-line-injection]
     const child = spawn("bash", ["-c", command], { timeout: timeoutMs, killSignal: "SIGTERM" });
     let stdout = "";
     let stderr = "";
@@ -431,21 +436,62 @@ async function fsGetFileInfo(args) {
   }
 }
 
-// Minimal glob -> RegExp: * (no /), ** (any chars), **/ (optional dirs), ? (one non-/ char).
-function globToRegExp(glob) {
-  let re = "^";
+// Minimal glob matcher, no RegExp built from caller input (a glob is not a
+// regex; building one invites ReDoS-shaped patterns). Semantics: * = any run
+// of non-/ chars, ** = any run incl. /, **/ = zero or more whole directories,
+// ? = one non-/ char, everything else literal. Token DP over reachable
+// positions in the candidate string: O(tokens x length), no backtracking.
+const MAX_GLOB_LEN = 512;
+function globMatcher(glob) {
+  if (glob.length > MAX_GLOB_LEN) throw new Error(`glob pattern too long (max ${MAX_GLOB_LEN} chars)`);
+  const tokens = [];
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === "*") {
       if (glob[i + 1] === "*") {
-        if (glob[i + 2] === "/") { re += "(?:.*/)?"; i += 2; }
-        else { re += ".*"; i += 1; }
-      } else re += "[^/]*";
-    } else if (c === "?") re += "[^/]";
-    else if ("+.^${}()|[]\\".includes(c)) re += "\\" + c;
-    else re += c;
+        if (glob[i + 2] === "/") { tokens.push("**/"); i += 2; }
+        else { tokens.push("**"); i += 1; }
+      } else tokens.push("*");
+    } else if (c === "?") tokens.push("?");
+    else tokens.push(c);
   }
-  return new RegExp(re + "$");
+  return (str) => {
+    const n = str.length;
+    let reach = new Array(n + 1).fill(false);
+    reach[0] = true;
+    for (const tok of tokens) {
+      const next = new Array(n + 1).fill(false);
+      if (tok === "*") {
+        // Advance within one path segment: next[q] if some reachable p <= q
+        // with no "/" in str[p..q-1].
+        let live = false;
+        for (let q = 0; q <= n; q++) {
+          if (reach[q]) live = true;
+          if (live) next[q] = true;
+          if (str[q] === "/") live = false;
+        }
+      } else if (tok === "**") {
+        let live = false;
+        for (let q = 0; q <= n; q++) {
+          if (reach[q]) live = true;
+          if (live) next[q] = true;
+        }
+      } else if (tok === "**/") {
+        // Zero directories (stay), or consume through any later "/".
+        let live = false;
+        for (let q = 0; q <= n; q++) {
+          if (reach[q]) { next[q] = true; live = true; }
+          else if (live && q > 0 && str[q - 1] === "/") next[q] = true;
+        }
+      } else if (tok === "?") {
+        for (let p = 0; p < n; p++) if (reach[p] && str[p] !== "/") next[p + 1] = true;
+      } else {
+        for (let p = 0; p < n; p++) if (reach[p] && str[p] === tok) next[p + 1] = true;
+      }
+      reach = next;
+    }
+    return reach[n];
+  };
 }
 
 async function fsSearchFiles(args) {
@@ -460,9 +506,9 @@ async function fsSearchFiles(args) {
     const resolved = validatePath(path);
     const st = await withTimeout(lstat(resolved), FS_CALL_TIMEOUT_MS, "search_files");
     if (!st.isDirectory()) throw new Error("path is not a directory");
-    const matchRe = globToRegExp(pattern);
-    const excludeRes = exclude.map((g) => globToRegExp(g));
-    const excluded = (relPath, name) => excludeRes.some((rx) => rx.test(relPath) || rx.test(name));
+    const matchGlob = globMatcher(pattern);
+    const excludeMatchers = exclude.map((g) => globMatcher(g));
+    const excluded = (relPath, name) => excludeMatchers.some((m) => m(relPath) || m(name));
     const matches = [];
     let walked = 0;
     let walkTruncated = false;
@@ -480,7 +526,7 @@ async function fsSearchFiles(args) {
           if (walkTruncated) return;
         } else {
           if (excluded(childRel, d.name)) continue;
-          if (matchRe.test(childRel) || matchRe.test(d.name)) matches.push(childRel);
+          if (matchGlob(childRel) || matchGlob(d.name)) matches.push(childRel);
         }
       }
     }

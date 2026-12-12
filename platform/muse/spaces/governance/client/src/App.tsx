@@ -21,7 +21,7 @@ const FIELDS = actionFields<typeof Actions>();
 // the preview-by-size rule (any file ≤512 KB reviewable inline:
 // text as text, true binary as hex dump; above 512 KB a truncated
 // preview with notice + full download, editing disabled).
-export const GOV_VERSION = "1.3.0";
+export const GOV_VERSION = "1.3.1";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];

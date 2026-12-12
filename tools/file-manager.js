@@ -29,7 +29,7 @@
  *   POST <dir>/?delete=1  POST <dir>/?rename=1  POST <file>?save=1
  */
 
-const FM_VERSION = '1.0.2';
+const FM_VERSION = '1.0.3';
 
 const http = require('http');
 const fs = require('fs');
@@ -50,8 +50,14 @@ const PORT = parseInt(process.argv[3] || process.env.PORT || '8080', 10);
 
 // AUTH_PWD: when set, every request needs the password cookie before it is served.
 const AUTH_PWD = process.env.AUTH_PWD || '';
-// Cookie value handed out after a correct password: derived from it, never the password.
-const AUTH_TOKEN = AUTH_PWD ? crypto.createHash('sha256').update(`simple-file-manager:${AUTH_PWD}`).digest('hex') : '';
+// Cookie value handed out after a correct password: derived from it, never
+// the password itself. scrypt (slow KDF), not a fast hash, so a leaked cookie
+// does not enable fast offline password cracking. The fixed app salt keeps
+// the token deterministic across restarts, so sessions survive a restart;
+// changing this derivation invalidates existing cookies (one re-login).
+const AUTH_TOKEN = AUTH_PWD
+  ? crypto.scryptSync(AUTH_PWD, 'simple-file-manager', 32, { N: 16384, r: 8, p: 1 }).toString('hex')
+  : '';
 const AUTH_COOKIE = 'fm_auth';
 const AUTH_MAX_AGE = 60 * 60 * 24 * 30;
 
@@ -198,9 +204,12 @@ function cookieValue(req, name) {
   return '';
 }
 
+// Constant-time secret comparison via a keyed MAC (random per-process key):
+// equal-length digests for timingSafeEqual, without fast-hashing the password.
+const SAME_SECRET_KEY = crypto.randomBytes(32);
 function sameSecret(a, b) {
-  const hash = (s) => crypto.createHash('sha256').update(String(s)).digest();
-  return crypto.timingSafeEqual(hash(a), hash(b));
+  const mac = (s) => crypto.createHmac('sha256', SAME_SECRET_KEY).update(String(s)).digest();
+  return crypto.timingSafeEqual(mac(a), mac(b));
 }
 
 function isAuthed(req) {

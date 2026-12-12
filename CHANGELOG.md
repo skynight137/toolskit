@@ -10,7 +10,18 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — Governance Space v1.3.0: File Manager merged into
+- `(this commit)` — CodeQL critical/high fixes (first default-setup scan):
+  repl mcp-server 0.2.1 — glob matching is now a token DP matcher, no
+  RegExp built from caller input (`js/regex-injection`), pattern length
+  capped; the intentional `bash -c` exec sink carries a justified
+  `codeql[js/command-line-injection]` suppression (loopback-only bind +
+  tailnet ACL trust model). file-manager 1.0.3 — cookie token derived
+  with scrypt instead of fast sha256, secret comparison via keyed HMAC
+  (`js/insufficient-password-hash`); existing cookies invalidated once.
+  Governance Space v1.3.1 — blank-line check reads source text instead
+  of regex-stripping highlighted HTML
+  (`js/incomplete-multi-character-sanitization`).
+- `20f4c1b` — Governance Space v1.3.0: File Manager merged into
   the Governance template (`platform/muse/spaces/governance/`) as a
   FILE MANAGER tab, so a fresh Muse VM installs one Space with every
   feature (the server-side `tools/file-manager.js` is not a Space).

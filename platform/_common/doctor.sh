@@ -20,73 +20,119 @@ doctor() {
   : "${NODE_DIR:=}"
   : "${HERMES_LAUNCHER_DIR:=}"
   : "${WORKSPACE:=$HOME/workspace}"
+  : "${JAVA_MAJOR:=}" "${NODE_MAJOR:=}" "${UV_VERSION:=}" "${OPENCODE_VERSION:=}"
+  : "${OLLAMA_VERSION:=}" "${CLAUDE_VERSION:=}" "${RCLONE_VERSION:=}"
+  : "${QBT_VERSION:=}" "${ARIA2_VERSION:=}" "${FFMPEG_VERSION:=}"
+  : "${SEVENZ_VERSION:=}" "${CLOUDFLARED_VERSION:=}" "${TS_VERSION:=}"
+  : "${MOLI_VERSION:=}" "${TOR_VERSION:=}" "${PODMAN_VERSION:=}"
+  : "${CAMOFOX_VERSION:=}" "${TOUR_PLAYWRIGHT_VERSION:=}"
   local fail=0 wfail=0
   local name cmd ver
+  local _fix_cmd="bash install.sh --machine muse --fix"
+  [[ "$REPLIT_MODE" == true ]] && _fix_cmd="bash install.sh --machine repl --fix"
 
+  # check_tool <name> <cmd> [version-flag] [expected-substring] [timeout-s]
+  # A present binary is not enough: when an expected pin is given, the
+  # probe output must contain it, otherwise the line is version skew and
+  # the doctor fails. Every probe is time-boxed so one slow launcher
+  # (Hermes --version took ~70 s live) cannot hang the whole report.
   check_tool() {
     name="$1"; cmd="$2"
-    # Optional 3rd arg: the version flag to probe with. Defaults to GNU
-    # --version; FFmpeg only accepts the single-dash -version and exits 8 on
-    # --version by design, which used to read as a broken install.
-    local vflag="${3:---version}"
+    local vflag="${3:---version}" expected="${4:-}"
+    local timeout_s="${5:-${DOCTOR_TOOL_TIMEOUT:-15}}"
     if command -v "$cmd" &>/dev/null; then
-      # Gate on the tool's OWN exit status: a pipe under pipefail reports the
-      # pipeline (a loader-failed binary exits nonzero but the exit-141 of a
-      # short 'head' is noise, and 'grep -q' masks the real code). Capture
-      # raw output + rc, then filter. Loader failures (libatomic.so.1) used
-      # to print as '✓ Node: error while loading shared libraries...'.
-      local _raw _rc=0
-      _raw="$("$cmd" "$vflag" 2>&1)" || _rc=$?
-      _raw="$(printf '%s\n' "$_raw" | grep -v '^Picked up' | head -1)"
-      if (( _rc == 0 )); then
-        ok "$name: $_raw"
+      local _raw _rc=0 _line
+      if command -v timeout >/dev/null 2>&1; then
+        _raw="$(timeout "$timeout_s" "$cmd" "$vflag" 2>&1)" || _rc=$?
       else
-        warn "$name: found but FAILED to run (exit $_rc): ${_raw:-no output} (check ldd / LD_LIBRARY_PATH wiring; 'bash install.sh --fix' heals the pool+rc wiring — some tools like ffmpeg's static builds exit nonzero on --version by design)"
+        _raw="$("$cmd" "$vflag" 2>&1)" || _rc=$?
+      fi
+      _line="$(printf '%s\n' "$_raw" | grep -v '^Picked up' | grep -v '^[[:space:]]*$' | head -1 || true)"
+      # Display the version line, not a preceding warning (ollama prints a
+      # server-connection warning before its client version).
+      if [[ -n "$expected" && "$_raw" == *"$expected"* ]]; then
+        _line="$(printf '%s\n' "$_raw" | grep -F "$expected" | head -1 || true)"
+      fi
+      if (( _rc == 124 )); then
+        warn "$name: probe timed out after ${timeout_s}s ($cmd $vflag)"
+        fail=1
+      elif (( _rc == 0 )); then
+        if [[ -n "$expected" && "$_raw" != *"$expected"* ]]; then
+          warn "$name: version skew (got ${_line:-no version output}; pinned $expected) — reinstall the lane"
+          fail=1
+        else
+          ok "$name: $_line"
+        fi
+      else
+        warn "$name: found but FAILED to run (exit $_rc): ${_line:-no output} (check ldd / LD_LIBRARY_PATH wiring; '$_fix_cmd' heals the pool+rc wiring)"
         fail=1
       fi
     else
-      # NOT FOUND is an INSTALLATION state, not a wiring failure — --fix
-      # cannot make a never-installed tool appear. Tracked separately from
-      # the wiring checks below so the summary doesn't point at --fix for
-      # tools the operator deliberately skipped.
       warn "$name: NOT FOUND ($cmd) — install it, or ignore if not used"
       fail=1
     fi
   }
 
-  check_tool "Java" java
+  check_tool "Java" java --version "${JAVA_MAJOR:+ $JAVA_MAJOR.}"
   check_tool "Android SDK (adb)" adb
-  check_tool "uv" uv
-  check_tool "Node" node
+  check_tool "uv" uv --version "${UV_VERSION:+uv $UV_VERSION}"
+  check_tool "Node" node --version "${NODE_MAJOR:+v$NODE_MAJOR.}"
   check_tool "npm" npm
-  check_tool "OpenCode" "$XDG_BIN_HOME/opencode"
-  check_tool "Ollama" ollama
-  check_tool "Claude" "$XDG_BIN_HOME/claude"
-  # The real launcher (the official installer's .local/bin shim just execs
-  # this) — the managed rc block registers this dir on PATH.
-  check_tool "Hermes" "$HERMES_HOME/hermes-agent/.hermes/bin/hermes"
-  check_tool "rclone" "$XDG_BIN_HOME/rclone"
-  check_tool "qBittorrent-nox" "$XDG_BIN_HOME/qbittorrent-nox"
-  check_tool "aria2c" "$XDG_BIN_HOME/aria2c"
-  # FFmpeg probes with -version (single dash): --version prints the banner
-  # and exits 8 by design, so the generic --version probe false-fails.
-  check_tool "FFmpeg" "$XDG_BIN_HOME/ffmpeg" -version
-  # 7z has no --version (exits 7); the 'i' (info) command prints the
-  # banner and exits 0, so it is the probe.
-  check_tool "7z" "$XDG_BIN_HOME/7z" i
-  # Remote access (see references/exposing-ports.md). All three are optional
-  # extras; tailscale takes a SUBCOMMAND ('version'), not a flag.
-  check_tool "cloudflared" "$XDG_BIN_HOME/cloudflared"
+  check_tool "OpenCode" "$XDG_BIN_HOME/opencode" --version "$OPENCODE_VERSION"
+  check_tool "Ollama" ollama --version "$OLLAMA_VERSION"
+  check_tool "Claude" "$XDG_BIN_HOME/claude" --version "$CLAUDE_VERSION"
+  # Hermes has no toolskit pin (latest stable) and its launcher can spend
+  # ~70 s in an update cycle on --version. The checkout tag is the fast,
+  # read-only version proof; fall back to the launcher probe only when
+  # there is no git checkout to describe.
+  if [[ -d "$HERMES_HOME/hermes-agent/.git" ]] && command -v git >/dev/null 2>&1; then
+    local _hermes_tag=""
+    _hermes_tag="$(timeout 10 git -C "$HERMES_HOME/hermes-agent" describe --tags --always 2>/dev/null || true)"
+    if [[ -n "$_hermes_tag" && -x "$HERMES_HOME/hermes-agent/.hermes/bin/hermes" ]]; then
+      ok "Hermes: $_hermes_tag (checkout tag; launcher present)"
+    else
+      warn "Hermes: checkout present but tag/launcher unreadable ($HERMES_HOME/hermes-agent)"
+      fail=1
+    fi
+  else
+    check_tool "Hermes" "$HERMES_HOME/hermes-agent/.hermes/bin/hermes"
+  fi
+  check_tool "rclone" "$XDG_BIN_HOME/rclone" --version "${RCLONE_VERSION:+rclone v$RCLONE_VERSION}"
+  check_tool "qBittorrent-nox" "$XDG_BIN_HOME/qbittorrent-nox" --version "${QBT_VERSION:+qBittorrent v${QBT_VERSION%%_*}}"
+  check_tool "aria2c" "$XDG_BIN_HOME/aria2c" --version "${ARIA2_VERSION:+aria2 version $ARIA2_VERSION}"
+  check_tool "FFmpeg" "$XDG_BIN_HOME/ffmpeg" -version "${FFMPEG_VERSION:+ffmpeg version $FFMPEG_VERSION}"
+  check_tool "7z" "$XDG_BIN_HOME/7z" i "${SEVENZ_VERSION:+7-Zip (z) $SEVENZ_VERSION}"
+  check_tool "cloudflared" "$XDG_BIN_HOME/cloudflared" --version "${CLOUDFLARED_VERSION:+cloudflared version $CLOUDFLARED_VERSION}"
   # The gate is the EXPORT line, not a marker: tailscale's state dir and socket
   # are consumed by other scripts, so a missing export breaks them silently.
-  check_tool "tailscale" "$XDG_BIN_HOME/tailscale" version
-  # Gate the wiring on the EXPORT line itself: check_tool returns 0 even on a
-  # failure, and these paths are consumed by other scripts, so a lost export
-  # breaks them silently.
+  check_tool "tailscale" "$XDG_BIN_HOME/tailscale" version "$TS_VERSION"
   if [[ -x "$XDG_BIN_HOME/tailscale" ]] && ! grep -q '^export TS_SOCKET=' "$BASHRC" 2>/dev/null; then
-    warn "tailscale: TS_SOCKET/TS_DATA_DIR export missing from the rc block — run 'bash install.sh --fix'"
+    warn "tailscale: TS_SOCKET/TS_DATA_DIR export missing from the rc block — run '$_fix_cmd'"
+    wfail=1
   fi
   check_tool "sshx" "$XDG_BIN_HOME/sshx"
+  # Podman + agent-link are muse/ibox lanes (not repl). On muse they are
+  # part of --all, so absence/skew fails; on repl they are not applicable.
+  if [[ "$REPLIT_MODE" != true ]]; then
+    check_tool "podman" "$XDG_BIN_HOME/podman" --version "${PODMAN_VERSION:+podman version $PODMAN_VERSION}"
+    local _agent_link_expected=""
+    if [[ -n "${REPO_ROOT:-}" && -f "$REPO_ROOT/tools/agent-link/agent-link.py" ]]; then
+      _agent_link_expected="$(grep -m1 '^VERSION = ' "$REPO_ROOT/tools/agent-link/agent-link.py" | cut -d'"' -f2)"
+    fi
+    check_tool "agent-link" "$XDG_BIN_HOME/agent-link" --version "$_agent_link_expected"
+    # File-manager/Governance are manual/optional surfaces on muse: report
+    # presence honestly without failing a box that never opted in.
+    if [[ -f "$HOME/workspace/ts-spaces/governance/space.json" ]]; then
+      ok "Governance Space: source present ($HOME/workspace/ts-spaces/governance)"
+    else
+      warn "Governance Space: not installed (manual template: platform/muse/spaces/governance/INSTALL.md)"
+    fi
+    if [[ -f "${XDG_DATA_HOME:-$HOME/.local/share}/file-manager/file-manager.js" ]]; then
+      ok "file-manager: installed payload present"
+    else
+      warn "file-manager: no installed payload (ibox --fmjs lane / Governance tab are the surfaces)"
+    fi
+  fi
   # OpenSSH lane (:6800, the fleet standard). Warn-only: the lane is
   # opt-in, so a box without it must not fail its doctor run. When it
   # IS listening, the banner proves the daemon is up (pubkey login is
@@ -99,14 +145,14 @@ doctor() {
     warn "OpenSSH :6800: not listening — start it: bash install.sh --machine muse --start-sshd (muse) / --openssh (ibox)"
   fi
   # Moli takes the --version FLAG (its `version` is not a subcommand).
-  check_tool "Moli" "$XDG_BIN_HOME/moli" --version
+  check_tool "Moli" "$XDG_BIN_HOME/moli" --version "${MOLI_VERSION:+moli $MOLI_VERSION}"
   # Tor takes the --version FLAG; the launcher shim sets the bundled lib
   # path, so probe through the shim (a bare bundle binary dies on
   # libevent). The SOCKS egress check is read-only and only runs when
   # the daemon is already up: a live proxy returning IsTor=true proves
   # the egress is Tor, not the box's direct IP. Not a failure when the
   # daemon is simply not running (on-demand start: tor-browser).
-  check_tool "Tor" "$XDG_BIN_HOME/tor" --version
+  check_tool "Tor" "$XDG_BIN_HOME/tor" --version "${TOR_VERSION:+Tor version $TOR_VERSION}"
   if [[ -x "$XDG_BIN_HOME/tor" ]]; then
     local _tor_socks="${TOR_SOCKS_PORT:-9050}"
     if curl -s --max-time 30 --socks5-hostname "127.0.0.1:$_tor_socks" https://check.torproject.org/api/ip 2>/dev/null | grep -q '"IsTor":true'; then
@@ -121,8 +167,15 @@ doctor() {
   # Warn-only — the tour cannot run without it, but a box that never
   # runs a tour must not fail its doctor run over it.
   local _tour_py="${TOUR_VENV:-${TOUR_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tour}/venv}/bin/python"
-  if [[ -x "$_tour_py" ]] && "$_tour_py" -c 'import playwright' 2>/dev/null; then
-    ok "tour venv: playwright importable ($_tour_py)"
+  local _tour_pw=""
+  if [[ -x "$_tour_py" ]]; then
+    _tour_pw="$(timeout 10 "$_tour_py" -c 'from importlib.metadata import version; print(version("playwright"))' 2>/dev/null || true)"
+  fi
+  if [[ -n "$_tour_pw" && ( -z "$TOUR_PLAYWRIGHT_VERSION" || "$_tour_pw" == "$TOUR_PLAYWRIGHT_VERSION" ) ]]; then
+    ok "tour venv: playwright $_tour_pw ($_tour_py)"
+  elif [[ -n "$_tour_pw" ]]; then
+    warn "tour venv: version skew (playwright $_tour_pw; pinned $TOUR_PLAYWRIGHT_VERSION) — run: bash install.sh --tour-venv"
+    fail=1
   else
     warn "tour venv missing or playwright not importable — the tour cannot run; run: bash install.sh --tour-venv"
   fi
@@ -141,8 +194,15 @@ doctor() {
   # forgot to source camofox.sh (muse did, before it was wired).
   local _camofox_dir="${CAMOUFOX_INSTALL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/camoufox}"
   if command -v camofox-browser >/dev/null 2>&1; then
-    if [[ -f "$_camofox_dir/version.json" ]]; then
-      ok "Camofox: camofox-browser + engine ($(cat "$_camofox_dir/version.json" 2>/dev/null))"
+    local _camofox_pkg_ver=""
+    if declare -F camofox_pkg_dir >/dev/null 2>&1 && [[ -f "$(camofox_pkg_dir)/package.json" ]] && command -v node >/dev/null 2>&1; then
+      _camofox_pkg_ver="$(timeout 10 node -p "require('$(camofox_pkg_dir)/package.json').version" 2>/dev/null || true)"
+    fi
+    if [[ -n "$CAMOFOX_VERSION" && -n "$_camofox_pkg_ver" && "$_camofox_pkg_ver" != "$CAMOFOX_VERSION" ]]; then
+      warn "Camofox: version skew (package $_camofox_pkg_ver; pinned $CAMOFOX_VERSION) — run: bash install.sh --camofox"
+      fail=1
+    elif [[ -f "$_camofox_dir/version.json" ]]; then
+      ok "Camofox: camofox-browser ${_camofox_pkg_ver:-present} + engine ($(cat "$_camofox_dir/version.json" 2>/dev/null))"
     else
       warn "camofox-browser present but engine missing in $_camofox_dir — run: bash install.sh --camofox"
       fail=1
@@ -170,19 +230,19 @@ doctor() {
     *) warn "XDG_BIN_HOME NOT on PATH (open a new shell)"; fail=1 ;;
   esac
 
-  # --- wiring integrity (repairs: bash install.sh --fix) ---
+  # --- wiring integrity (repairs: $_fix_cmd) ---
   if [[ "$REPLIT_MODE" == true ]]; then
     if [[ -f "${REPLIT_BASHRC_FILE:-}" ]]; then
       ok "workflow shim: $REPLIT_BASHRC_FILE"
     else
-      warn "workflow shim missing ($REPLIT_BASHRC_FILE) — run: bash install.sh --fix"
+      warn "workflow shim missing ($REPLIT_BASHRC_FILE) — run: $_fix_cmd"
       wfail=1
     fi
   fi
   if [[ -f "$BASHRC" ]] && grep -q '# >>> toolchain >>>' "$BASHRC"; then
     ok "managed toolchain block in $BASHRC"
   else
-    warn "no managed toolchain block in $BASHRC — run: bash install.sh --fix"
+    warn "no managed toolchain block in $BASHRC — run: $_fix_cmd"
     wfail=1
   fi
   # libatomic pool: the exact v4.5.x failure class ('✓ staged' while node
@@ -197,7 +257,7 @@ doctor() {
     ok "libatomic in pool ($WORKSPACE/.local/lib)"
   else
     if [[ "${REPLIT_MODE:-false}" == true ]]; then
-      warn "libatomic missing/not x86-64 in $WORKSPACE/.local/lib — node will fail to load; run: bash install.sh --fix"
+      warn "libatomic missing/not x86-64 in $WORKSPACE/.local/lib — node will fail to load; run: $_fix_cmd"
     else
       warn "libatomic missing/not x86-64 (system loader + $WORKSPACE/.local/lib) — node will fail to load; muse: apt-get install -y libatomic1"
     fi
@@ -212,7 +272,7 @@ doctor() {
        && grep -qF "$HERMES_LAUNCHER_DIR" "$BASHRC"; then
       ok "hermes env + launcher PATH in the managed block of $BASHRC"
     else
-      warn "hermes wiring missing from $BASHRC — run: bash install.sh --fix"
+      warn "hermes wiring missing from $BASHRC — run: $_fix_cmd"
       wfail=1
     fi
   fi
@@ -243,13 +303,13 @@ doctor() {
     if [[ -s "$CAMOFOX_ENV_SNIPPET" ]]; then
       ok "camofox env snippet: $CAMOFOX_ENV_SNIPPET"
     else
-      warn "camofox env snippet missing ($CAMOFOX_ENV_SNIPPET) — non-interactive shells get no GTK closure; run: bash install.sh --fix"
+      warn "camofox env snippet missing ($CAMOFOX_ENV_SNIPPET) — non-interactive shells get no GTK closure; run: $_fix_cmd"
       wfail=1
     fi
     if [[ -x "$XDG_BIN_HOME/launch-camofox-browser" ]]; then
       ok "camofox launcher shim: $XDG_BIN_HOME/launch-camofox-browser"
     else
-      warn "camofox launcher shim missing ($XDG_BIN_HOME/launch-camofox-browser) — a bare 'camofox-browser' in a workflow shell dies without GTK; run: bash install.sh --fix"
+      warn "camofox launcher shim missing ($XDG_BIN_HOME/launch-camofox-browser) — a bare 'camofox-browser' in a workflow shell dies without GTK; run: $_fix_cmd"
       wfail=1
     fi
     # playwright-core vs the engine's juggler schema: a client newer than the
@@ -281,16 +341,16 @@ doctor() {
       if [[ "${CAMOFOX_PROFILE_DIR:-}" == "$WORKSPACE"/* || "${CAMOFOX_PROFILE_DIR:-}" == "$REPL_HOME"/* ]]; then
         ok "camofox state dir: ${CAMOFOX_PROFILE_DIR}"
       elif [[ -n "${CAMOFOX_PROFILE_DIR:-}" ]]; then
-        warn "camofox state dir is OUTSIDE the persistent workspace (${CAMOFOX_PROFILE_DIR}) — profiles/cookies die on recreate; run: bash install.sh --fix"
+        warn "camofox state dir is OUTSIDE the persistent workspace (${CAMOFOX_PROFILE_DIR}) — profiles/cookies die on recreate; run: $_fix_cmd"
         wfail=1
       else
-        warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox (wiped on recreate); run: bash install.sh --fix"
+        warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox (wiped on recreate); run: $_fix_cmd"
         wfail=1
       fi
     elif [[ -n "${CAMOFOX_PROFILE_DIR:-}" ]]; then
       ok "camofox state dir: ${CAMOFOX_PROFILE_DIR} (persistent on this box)"
     else
-      warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox; run: bash install.sh --fix"
+      warn "camofox state dir not pinned — the server defaults to \$HOME/.camofox; run: $_fix_cmd"
       wfail=1
     fi
     # Legacy state still sitting at the volatile $HOME default: only a problem when
@@ -308,15 +368,17 @@ doctor() {
   if [[ -f "$HOME/.profile" ]] && grep -qF 'toolchain-profile' "$HOME/.profile"; then
     ok "toolchain lines in ~/.profile"
   else
-    warn "no toolchain lines in ~/.profile (login/ssh shells lack PATH) — run: bash install.sh --fix"
+    warn "no toolchain lines in ~/.profile (login/ssh shells lack PATH) — run: $_fix_cmd"
     wfail=1
   fi
+  # Repl needs ~/.profile + REPLIT_BASHRC; muse has no REPLIT_BASHRC, so
+  # ~/.profile alone is the correct chain there.
   if [[ -f "${HERMES_HOME}/config.yaml" ]] \
      && _parse_shell_init "${HERMES_HOME}/config.yaml" | grep -q '~/.profile' \
-     && _parse_shell_init "${HERMES_HOME}/config.yaml" | grep -q 'REPLIT_BASHRC'; then
+     && { [[ "$REPLIT_MODE" != true ]] || _parse_shell_init "${HERMES_HOME}/config.yaml" | grep -q 'REPLIT_BASHRC'; }; then
     ok "hermes config shell_init_files chained"
   else
-    warn "hermes terminal shells don't source ~/.profile/\$REPLIT_BASHRC — run: bash install.sh --fix"
+    warn "hermes terminal shells don't source ~/.profile — run: $_fix_cmd"
     wfail=1
   fi
 
@@ -325,7 +387,7 @@ doctor() {
   if (( fail == 0 && wfail == 0 )); then
     ok "All checks passed"
   else
-    (( wfail )) && warn "Wiring incomplete — repair with: bash install.sh --fix"
+    (( wfail )) && warn "Wiring incomplete — repair with: $_fix_cmd"
     (( fail )) && warn "Some tools missing — install them (or ignore if never installed)"
   fi
   (( wfail )) && return 2

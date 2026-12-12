@@ -65,7 +65,7 @@ if [[ -z "$line" ]]; then
   exit 1
 fi
 echo "$line"
-if printf '%s' "$line" | grep -qE "NOT FOUND|not installed|FAILED to run"; then
+if printf '%s' "$line" | grep -qE "NOT FOUND|not installed|FAILED to run|version skew|timed out"; then
   echo "FAIL: doctor still reports $label missing after install"
   exit 1
 fi

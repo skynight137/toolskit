@@ -145,8 +145,9 @@ main() {
     fix_derive_wiring
   fi
 
+  local _doctor_rc=0
   if $DOCTOR; then
-    doctor || true
+    doctor || _doctor_rc=$?
   fi
 
   if $INSTALL_ANDROID; then
@@ -205,6 +206,7 @@ SUMMARY
   # the exit actions (rc/userenv writers) still fire on a partial run, and
   # non-zero so automation can tell a complete install from a partial one.
   install_fail_summary || exit 1
+  exit "$_doctor_rc"
 }
 
 # Syntax gate: validate the entry point and every sourced module. Resolve

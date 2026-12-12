@@ -17,16 +17,16 @@ qbt_asset_name() {
 # Pinned size (bytes) + SHA256 of the official $QBT_VERSION asset.
 qbt_asset_size() {
   case "$(uname -m)" in
-    x86_64|amd64)   echo "72780672" ;;
-    aarch64|arm64)  echo "70047912" ;;
+    x86_64|amd64)   echo "73949600" ;;
+    aarch64|arm64)  echo "70952072" ;;
     *)              die "qBittorrent-nox: unsupported arch $(uname -m)" ;;
   esac
 }
 
 qbt_asset_sha256() {
   case "$(uname -m)" in
-    x86_64|amd64)   echo "afbea1e33bf91e32492a63ed2b193c9c9354b8a96f2a43292b15822ab3c6ee46" ;;
-    aarch64|arm64)  echo "925bff75e0e8469410a477e7fc7f5efccd758c600a3bf5718de57fda67bd9667" ;;
+    x86_64|amd64)   echo "ed7d36084fb8aaa58bb2183562aebd5965eb6f645199e784e7984c148cc9a6ad" ;;
+    aarch64|arm64)  echo "49e6c3b60b5a6235c1d149d9a56ce0a0c2e34f9a6603cfa60b5ac71eb2cc3ad2" ;;
     *)              die "qBittorrent-nox: unsupported arch $(uname -m)" ;;
   esac
 }

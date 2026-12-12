@@ -201,6 +201,7 @@ INSTALL_TOUR_VENV="${INSTALL_TOUR_VENV:-false}"
 INSTALL_ALL="${INSTALL_ALL:-false}"
 TS_SSH="${TS_SSH:-false}" # --ssh: select the Tailscale SSH lane for --connect (one lane per VM; muse/ibox only)
 DOCTOR="${DOCTOR:-false}"
+FIX="${FIX:-false}"
 # --clean state (mirrors repl/common.sh). The ${VAR:-default} form matters:
 # the muse arg parser runs BEFORE this file is sourced, so a parser-set
 # CLEAN/CLEAN_TARGET/YES must survive — an unconditional assignment would
@@ -305,8 +306,8 @@ install_fail_summary() {
 
 # Muse tool dispatcher ──────────────────────────────────────────────────────
 # The muse counterpart of cli.sh main()'s install portion: no interactive
-# menu (profile-muse.sh has its own phase picker), no --fix (not
-# implemented for muse yet), no replit writers (write_replit_env /
+# menu (profile-muse.sh has its own phase picker), --fix wired to the
+# shared run_fix, no replit writers (write_replit_env /
 # write_replit_bashrc early-return when REPLIT_MODE != true, so only
 # write_bashrc is registered here). --clean IS wired (profile-muse.sh
 # dispatches it before this runs: explicit target required, no pick-menu).
@@ -336,22 +337,35 @@ any_tool_requested() {
   [[ "${INSTALL_CAMOFOX:-false}" == true ]] && return 0
   [[ "${INSTALL_TOUR_VENV:-false}" == true ]] && return 0
   [[ "${DOCTOR:-false}" == true ]] && return 0
+  [[ "${FIX:-false}" == true ]] && return 0
   return 1
 }
 
 muse_main() {
+  # --fix mirrors the repl contract: repair wiring, then doctor as the
+  # verification pass. Exit 2 only when wiring is still broken; missing
+  # tools warn in the report without failing a repair command.
+  if [[ "${FIX:-false}" == true ]]; then
+    if [[ "${DOCTOR:-false}" == true ]]; then doctor || true; fi
+    run_fix
+    local _fix_drc=0; doctor || _fix_drc=$?
+    (( _fix_drc == 2 )) && return 2
+    return 0
+  fi
   if [[ "${INSTALL_ALL:-false}" == true ]]; then
+    INSTALL_UV=true
     INSTALL_NODE=true; INSTALL_OPENCODE=true; INSTALL_OLLAMA=true; INSTALL_CLAUDE=true
     INSTALL_HERMES=true; INSTALL_RCLONE=true; INSTALL_QBT=true
     INSTALL_ARIA2=true; INSTALL_FFMPEG=true; INSTALL_7Z=true; INSTALL_CLOUDFLARED=true; INSTALL_TAILSCALE=true
-    INSTALL_SSHX=true; INSTALL_JAVA=true; INSTALL_ANDROID=true; INSTALL_MOLI=true; INSTALL_CAMOFOX=true; INSTALL_TOUR_VENV=true
-    # Tor is dispatched separately in the profile (after muse_main) via
-    # DO_TOR, not an INSTALL_* flag — set it here so --all installs tor
-    # too (install-only, same semantics as solo --tor). Before this,
-    # --all never ran the tor lane at all (fresh-VM test, 2026-12-08).
+    INSTALL_SSHX=true; INSTALL_PODMAN=true; INSTALL_JAVA=true; INSTALL_ANDROID=true; INSTALL_MOLI=true; INSTALL_CAMOFOX=true; INSTALL_TOUR_VENV=true
+    # Tor and agent-link are dispatched separately in the profile (after
+    # muse_main) via DO_* flags, not INSTALL_* flags — set both here so
+    # --all really installs every muse tool.
     DO_TOR=1
+    DO_AGENT_LINK=1
   fi
   local _any_install=false
+  [[ "${INSTALL_UV:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_NODE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_OPENCODE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_OLLAMA:-false}" == true ]] && _any_install=true
@@ -365,6 +379,7 @@ muse_main() {
   [[ "${INSTALL_CLOUDFLARED:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_TAILSCALE:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_SSHX:-false}" == true ]] && _any_install=true
+  [[ "${INSTALL_PODMAN:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_JAVA:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_ANDROID:-false}" == true ]] && _any_install=true
   [[ "${INSTALL_MOLI:-false}" == true ]] && _any_install=true
@@ -404,8 +419,9 @@ muse_main() {
   # Fold in wiring registered inside the installers' subshells (spill file).
   load_wiring_spill
 
+  local _doctor_rc=0
   if [[ "${DOCTOR:-false}" == true ]]; then
-    doctor || true
+    doctor || _doctor_rc=$?
   fi
 
   if $_any_install; then
@@ -431,6 +447,9 @@ SUMMARY
 
   # Report (and fail on) tools that did not install. Run as the LAST step so
   # the exit actions (rc writer) still fire on a partial run, and non-zero so
-  # automation can tell a complete install from a partial one.
+  # automation can tell a complete install from a partial one. A requested
+  # doctor verdict propagates too — swallowing it made --doctor exit 0 on a
+  # box with broken wiring and version skew.
   install_fail_summary || return 1
+  return "$_doctor_rc"
 }

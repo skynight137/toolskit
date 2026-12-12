@@ -156,8 +156,8 @@ parse_args() {
       -cl|--claude)              INSTALL_CLAUDE=true ;;
       -ha|--hermes)              INSTALL_HERMES=true; INSTALL_UV=true ;;
       -r|--rclone)               INSTALL_RCLONE=true ;;
-      -q|--qbt)                  INSTALL_QBT=true ;;
-      -a2|--aria2)               INSTALL_ARIA2=true ;;
+      -q|--qbt|--qbittorrent)    INSTALL_QBT=true ;;
+      -a2|--aria2|--aria2c)      INSTALL_ARIA2=true ;;
       -f|--ffmpeg)               INSTALL_FFMPEG=true ;;
       --7z)                      INSTALL_7Z=true ;;
       -cf|--cloudflared)         INSTALL_CLOUDFLARED=true ;;
@@ -232,6 +232,7 @@ parse_args() {
 
   if $INSTALL_ALL; then
     INSTALL_ANDROID=true
+    INSTALL_JAVA=true
     INSTALL_NODE=true
     INSTALL_UV=true
     INSTALL_OPENCODE=true
@@ -248,6 +249,8 @@ parse_args() {
     INSTALL_SSHX=true
     INSTALL_CONNECT=true
     INSTALL_CAMOFOX=true
+    INSTALL_MOLI=true
+    INSTALL_TOR=true
     INSTALL_HERMES_CHROMIUM=true
     INSTALL_TOUR_VENV=true
   fi

@@ -181,9 +181,10 @@ fix_hermes_config() {
   # Parse the RAW yaml (hermes config get EXPANDS ${REPLIT_BASHRC} to its
   # value, so a resolved-read can't prove the literal is stored). Accept
   # either order of the two entries.
-  local raw=""
+  local raw="" _want_replit=0
+  [[ "${REPLIT_MODE:-false}" == true ]] && _want_replit=1
   [[ -f "$cfg" ]] && raw="$(_parse_shell_init "$cfg")"
-  if [[ "$raw" == *~/.profile* && "$raw" == *REPLIT_BASHRC* ]]; then
+  if [[ "$raw" == *~/.profile* ]] && { (( ! _want_replit )) || [[ "$raw" == *REPLIT_BASHRC* ]]; }; then
     ok "hermes config terminal.shell_init_files already chained"
     return 0
   fi
@@ -207,44 +208,49 @@ fix_hermes_config() {
   # the shell that sources the file, not by us).
   local edited=0
   if command -v yq >/dev/null 2>&1; then
-    if yq -i '.terminal.shell_init_files = ["~/.profile", "${REPLIT_BASHRC}"]' "$cfg" 2>/dev/null; then
-      edited=1
+    if (( _want_replit )); then
+      yq -i '.terminal.shell_init_files = ["~/.profile", "${REPLIT_BASHRC}"]' "$cfg" 2>/dev/null && edited=1
+    else
+      yq -i '.terminal.shell_init_files = ["~/.profile"]' "$cfg" 2>/dev/null && edited=1
     fi
   fi
   if (( ! edited )) && grep -qE '^[[:space:]]*shell_init_files:' "$cfg"; then
-    awk '
+    WANT_REPLIT="$_want_replit" awk '
       /^[[:space:]]*shell_init_files:/ && !done {
         indent = match($0, /[^ ]/) - 1
         print substr("                ", 1, indent) "shell_init_files:"
         print substr("                  ", 1, indent + 2) "- ~/.profile"
-        print substr("                  ", 1, indent + 2) "- ${REPLIT_BASHRC}"
+        if (ENVIRON["WANT_REPLIT"] == "1") print substr("                  ", 1, indent + 2) "- ${REPLIT_BASHRC}"
         done = 1; swallow = 1; next
       }
       swallow && /^[[:space:]]*-/ { next }
       { swallow = 0; print }
     ' "$backup" > "$cfg"
   elif (( ! edited )) && grep -qE '^terminal:' "$cfg"; then
-    awk '
+    WANT_REPLIT="$_want_replit" awk '
       { print }
       /^terminal:/ && !done {
         print "  shell_init_files:"
         print "    - ~/.profile"
-        print "    - ${REPLIT_BASHRC}"
+        if (ENVIRON["WANT_REPLIT"] == "1") print "    - ${REPLIT_BASHRC}"
         done = 1
       }
     ' "$backup" > "$cfg"
   elif (( ! edited )); then
-    rm -f "$backup"
-    warn "no terminal: block in $cfg — edit by hand: terminal.shell_init_files: [~/.profile, \${REPLIT_BASHRC}]"
-    return 0
+    # No terminal: block at all (fresh/minimal Hermes config): append one.
+    # Verification below re-parses and reverts from backup on failure.
+    {
+      printf '\nterminal:\n  shell_init_files:\n    - ~/.profile\n'
+      (( _want_replit )) && printf '    - ${REPLIT_BASHRC}\n'
+    } >> "$cfg"
   fi
   local after; after="$(_parse_shell_init "$cfg")"
-  if [[ "$after" == *~/.profile* && "$after" == *REPLIT_BASHRC* ]]; then
+  if [[ "$after" == *~/.profile* ]] && { (( ! _want_replit )) || [[ "$after" == *REPLIT_BASHRC* ]]; }; then
     rm -f "$backup"
     if (( edited )); then
-      ok "hermes config terminal.shell_init_files -> [~/.profile, \${REPLIT_BASHRC}] (yq)"
+      ok "hermes config terminal.shell_init_files chained (yq)"
     else
-      ok "hermes config terminal.shell_init_files -> [~/.profile, \${REPLIT_BASHRC}] (direct edit)"
+      ok "hermes config terminal.shell_init_files chained (direct edit)"
     fi
   else
     cat "$backup" > "$cfg"; rm -f "$backup"

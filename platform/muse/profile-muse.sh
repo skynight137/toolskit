@@ -141,8 +141,8 @@ while [[ $# -gt 0 ]]; do
     -ha|--hermes) INSTALL_HERMES=true; INSTALL_UV=true; SELECTED=1; shift ;;
     --uv) INSTALL_UV=true; SELECTED=1; shift ;;
     -r|--rclone) INSTALL_RCLONE=true; SELECTED=1; shift ;;
-    -q|--qbt) INSTALL_QBT=true; SELECTED=1; shift ;;
-    -a2|--aria2) INSTALL_ARIA2=true; SELECTED=1; shift ;;
+    -q|--qbt|--qbittorrent) INSTALL_QBT=true; SELECTED=1; shift ;;
+    -a2|--aria2|--aria2c) INSTALL_ARIA2=true; SELECTED=1; shift ;;
     -f|--ffmpeg) INSTALL_FFMPEG=true; SELECTED=1; shift ;;
     --7z) INSTALL_7Z=true; SELECTED=1; shift ;;
     -cf|--cloudflared) INSTALL_CLOUDFLARED=true; SELECTED=1; shift ;;
@@ -185,20 +185,21 @@ Usage (muse — remote-access stack + tools):
       --android-tools | --moli | --camofox | --tour-venv | --tor | --agent-link
   bash install.sh --machine muse --all
   bash install.sh --machine muse --clean <tool> | --clean all
-  bash install.sh --machine muse --verify | --doctor | --menu |
+  bash install.sh --machine muse --verify | --doctor | --fix | --menu |
       --start-sshd | --start-ts | --loop | --check-reverse
   --all         install every tool
   --clean <tool> remove one tool (binaries + payload + wiring).
                 Valid targets: all, android-tools, java, uv, node, oc,
                 opencode, ollama, claude, hermes, camofox, moli,
                 hermes-chromium, rclone, qbt, aria2, ffmpeg, cloudflared,
-                tailscale, sshx, 7z, podman, tour-venv. Bare --clean needs
+                tailscale, sshx, 7z, podman, tour-venv, tor. Bare --clean needs
                 an explicit target (no pick-menu on muse).
   --clean all   wipe the entire toolchain. Same as --clean --all.
 USAGE
       exit 0
       ;;
     --doctor) DOCTOR=true; SELECTED=1; shift ;;
+    --fix) FIX=true; SELECTED=1; shift ;;
     --tor) DO_TOR=1; SELECTED=1; shift ;;
     --agent-link) DO_AGENT_LINK=1; SELECTED=1; shift ;;
     --connect) DO_CONNECT=1; SELECTED=1; shift ;;
@@ -1302,8 +1303,9 @@ if [[ $((DO_START_SSHD + DO_START_TS + DO_CHECK_REVERSE + DO_LOOP)) -gt 0 ]]; th
 fi
 # Tool installs (--node/--rclone/...): run before the connect phases so a
 # --tailscale --connect run has binaries before phase_connect starts the node.
+_muse_rc=0
 if any_tool_requested; then
-  muse_main || exit 1
+  muse_main || _muse_rc=$?
 fi
 if [[ $DO_CONNECT -eq 1 ]]; then
   # --connect implies the phases whose outputs it starts, when they are missing.
@@ -1319,8 +1321,8 @@ fi
 [[ $DO_AGENT_LINK -eq 1 ]] && install_agent_link
 [[ $DO_CONNECT -eq 1 ]] && phase_connect
 
-# Tool/phase runs end here: the dispatch above is a chain of guarded
-# calls whose last status would otherwise leak out as the script exit
-# code (a --doctor-only run exited 1 on a bare `[[ ... ]] && ...`).
-# muse_main already exits 1 on install failures, so 0 here means success.
-exit 0
+# Tool/phase runs end here. Preserve muse_main's verdict (install failure
+# 1, doctor missing/skew 1, doctor wiring 2, fix wiring 2) instead of
+# masking it with a blanket exit 0; tor/agent-link/connect phases above
+# still ran after a doctor verdict.
+exit "$_muse_rc"

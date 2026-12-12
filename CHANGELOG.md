@@ -10,7 +10,24 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — Governance Space v1.4.1: File Manager copy to
+- `(this commit)` — `--all` + doctor truth (gap-audit batch 1): muse
+  `--all` now includes uv, podman, and agent-link; repl `--all` now
+  includes java, moli, and tor; `--aria2`/`--aria2c` and
+  `--qbt`/`--qbittorrent` aliases work on every profile. Doctor
+  compares installed versions against `versions.sh` pins (skew fails),
+  time-boxes every probe (Hermes uses its checkout tag instead of the
+  ~70 s launcher probe), checks podman/agent-link/Governance/
+  file-manager, and its exit code propagates (1 missing/skew, 2
+  wiring). Muse gains `--fix` wired to the shared wiring repair;
+  Hermes shell-init chaining no longer demands `REPLIT_BASHRC` on muse.
+  Guarded by `tests/all-doctor-contract.sh`. Ibox `--verify` upgraded
+  from a 4-line status (always exit 0) to a pin-check over every ibox
+  lane with the same skew/timeout/exit contract; tailscale reuse and
+  opt-in openssh report without failing. qBittorrent asset pins
+  refreshed: upstream re-uploaded the `release-5.3.1_v2.1.3` assets
+  2026-12-12 (x86_64 72780672 → 73949600 bytes, new SHA256 verified
+  against the GitHub release digest + local download).
+- `b310b8a` — Governance Space v1.4.1: File Manager copy to
   clipboard merged onto the v1.3.1 template. "Salin isi" copies a
   text file's full content from the preview action row and the
   per-item ⋯ menu (truncated >512 KB preview still copies full

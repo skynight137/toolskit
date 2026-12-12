@@ -78,8 +78,9 @@
 #                        toolkit way (~/.ssh store, authorized_keys seeded
 #                        with the operator key, own sshd_config + unit).
 #                        Never part of the default full setup.
-#   --verify             read-only status, no changes. Exclusive: combining
-#                        it with a phase flag is an error.
+#   --verify             read-only pin-check of every ibox lane against
+#                        versions.sh (exit 1 on missing/skew). Exclusive:
+#                        combining it with a phase flag is an error.
 #
 # Secrets come from the environment and are never printed:
 #   TS_AUTHKEY        join key for tag:ibox (only needed when the node is
@@ -342,10 +343,10 @@ while [[ $# -gt 0 ]]; do
     --ffmpeg)      DO_FFMPEG=1; SELECTED=1; shift ;;
     --cloudflared) DO_CLOUDFLARED=1; SELECTED=1; shift ;;
     --sshx)        DO_SSHX=1; SELECTED=1; shift ;;
-    --aria2c)      DO_ARIA2C=1; SELECTED=1; shift ;;
+    --aria2c|--aria2) DO_ARIA2C=1; SELECTED=1; shift ;;
     --claude)      DO_CLAUDE=1; SELECTED=1; shift ;;
     --opencode)    DO_OPENCODE=1; SELECTED=1; shift ;;
-    --qbittorrent) DO_QBITTORRENT=1; SELECTED=1; shift ;;
+    --qbittorrent|--qbt) DO_QBITTORRENT=1; SELECTED=1; shift ;;
     --java)        DO_JAVA=1; SELECTED=1; shift ;;
     --android-tools|--android) DO_ANDROID=1; SELECTED=1; shift ;;
     --ollama)      DO_OLLAMA=1; SELECTED=1; shift ;;
@@ -959,34 +960,134 @@ phase_ts_connect() {
 }
 
 phase_verify() {
-  step "verify (read-only)"
+  step "verify (read-only, pin-check)"
   echo "  box: $(hostname) | $(grep '^PRETTY_NAME=' /etc/os-release | cut -d= -f2- | tr -d '"') | PID 1: $(ps -p 1 -o comm=)"
   echo "  user: $SERVICE_USER (HOME=$HOME) | sudo: ${SUDO:-root}"
+  local fail=0
+  # vcheck <name> <bin> [version-flag] [expected-substring]
+  # Same contract as the shared doctor: presence is not enough, the probe
+  # output must contain the pin; probes are time-boxed; skew/missing/
+  # timeout fail the verify (exit 1) instead of printing a green summary.
+  vcheck() {
+    local _name="$1" _bin="$2" _vflag="${3:---version}" _expected="${4:-}"
+    local _cmd=""
+    if [[ -x "$XDG_BIN_HOME/$_bin" ]]; then
+      _cmd="$XDG_BIN_HOME/$_bin"
+    elif command -v "$_bin" >/dev/null 2>&1; then
+      _cmd="$(command -v "$_bin")"
+    fi
+    if [[ -z "$_cmd" ]]; then
+      warn "$_name: NOT FOUND ($_bin)"
+      fail=1
+      return 0
+    fi
+    local _raw _rc=0 _line
+    _raw="$(timeout 15 "$_cmd" "$_vflag" 2>&1)" || _rc=$?
+    _line="$(printf '%s\n' "$_raw" | grep -v '^[[:space:]]*$' | head -1 || true)"
+    if [[ -n "$_expected" && "$_raw" == *"$_expected"* ]]; then
+      _line="$(printf '%s\n' "$_raw" | grep -F "$_expected" | head -1 || true)"
+    fi
+    if (( _rc == 124 )); then
+      warn "$_name: probe timed out after 15s ($_cmd $_vflag)"
+      fail=1
+    elif (( _rc != 0 )); then
+      warn "$_name: found but FAILED to run (exit $_rc): ${_line:-no output}"
+      fail=1
+    elif [[ -n "$_expected" && "$_raw" != *"$_expected"* ]]; then
+      warn "$_name: version skew (got ${_line:-no version output}; pinned $_expected)"
+      fail=1
+    else
+      ok "$_name: $_line"
+    fi
+  }
+  # Tailscale on ibox is detect-and-reuse (system unit adopted as-is), so
+  # a version different from the muse/repl pin is reported, not failed.
+  # The unit being down or the binary missing IS a failure.
   if command -v tailscale >/dev/null 2>&1; then
-    echo "  tailscale: $(tailscale version 2>/dev/null | head -1) | unit: $(systemctl is-active tailscaled 2>/dev/null || echo n/a)"
-    tailscale status 2>/dev/null | head -3 | sed 's/^/    /' || echo "  tailscale: not on the tailnet"
+    local _ts_ver; _ts_ver="$(timeout 10 tailscale version 2>/dev/null | head -1)"
+    if systemctl is-active --quiet tailscaled 2>/dev/null; then
+      if [[ "$_ts_ver" == "$TS_VERSION" ]]; then
+        ok "tailscale: $_ts_ver | unit: active"
+      else
+        warn "tailscale: $_ts_ver | unit: active (reused system install; toolskit pin $TS_VERSION)"
+      fi
+    else
+      warn "tailscale: $_ts_ver | unit: not active"
+      fail=1
+    fi
   else
-    echo "  tailscale: not installed"
+    warn "tailscale: NOT FOUND"
+    fail=1
   fi
-  if command -v node >/dev/null 2>&1; then
-    echo "  node: $(node --version) ($(command -v node))"
+  vcheck "node" node --version "v$NODE_MAJOR."
+  vcheck "uv" uv --version "uv $UV_VERSION"
+  vcheck "7z" 7z i "7-Zip (z) $SEVENZ_VERSION"
+  vcheck "rclone" rclone --version "rclone v$RCLONE_VERSION"
+  vcheck "ffmpeg" ffmpeg -version "ffmpeg version $FFMPEG_VERSION"
+  vcheck "cloudflared" cloudflared --version "cloudflared version $CLOUDFLARED_VERSION"
+  vcheck "sshx" sshx
+  vcheck "aria2c" aria2c --version "aria2 version $ARIA2_VERSION"
+  vcheck "claude" claude --version "$CLAUDE_VERSION"
+  vcheck "opencode" opencode --version "$OPENCODE_VERSION"
+  vcheck "qbittorrent-nox" qbittorrent-nox --version "qBittorrent v${QBT_VERSION%%_*}"
+  vcheck "java" java --version " $JAVA_MAJOR."
+  if [[ -x "$SDK/platform-tools/adb" ]]; then
+    ok "android adb: $("$SDK/platform-tools/adb" --version 2>/dev/null | head -1)"
   else
-    echo "  node: not installed"
+    warn "android adb: NOT FOUND ($SDK/platform-tools/adb)"
+    fail=1
   fi
+  vcheck "ollama" ollama --version "$OLLAMA_VERSION"
+  vcheck "moli" moli --version "moli $MOLI_VERSION"
+  vcheck "tor" tor --version "Tor version $TOR_VERSION"
+  # Camofox: package pin + engine presence (same checks as the doctor).
+  local _camofox_pkg="$NODE_DIR/lib/node_modules/@askjo/camofox-browser/package.json"
+  local _camofox_ver=""
+  if [[ -f "$_camofox_pkg" ]] && command -v node >/dev/null 2>&1; then
+    _camofox_ver="$(timeout 10 node -p "require('$_camofox_pkg').version" 2>/dev/null || true)"
+  fi
+  if [[ "$_camofox_ver" == "$CAMOFOX_VERSION" && -f "${XDG_CACHE_HOME:-$HOME/.cache}/camoufox/version.json" ]]; then
+    ok "camofox: package $_camofox_ver + engine present"
+  elif [[ -n "$_camofox_ver" ]]; then
+    warn "camofox: version skew or engine missing (package ${_camofox_ver:-unknown}; pinned $CAMOFOX_VERSION)"
+    fail=1
+  else
+    warn "camofox: NOT FOUND"
+    fail=1
+  fi
+  # Hermes: checkout tag is the fast version proof (launcher probe is slow).
+  local _hermes_tag=""
+  if [[ -d "$HERMES_HOME/hermes-agent/.git" ]] && command -v git >/dev/null 2>&1; then
+    _hermes_tag="$(timeout 10 git -C "$HERMES_HOME/hermes-agent" describe --tags --always 2>/dev/null || true)"
+  fi
+  if [[ -n "$_hermes_tag" && -x "$HERMES_HOME/hermes-agent/.hermes/bin/hermes" ]]; then
+    ok "hermes: $_hermes_tag (checkout tag; launcher present)"
+  else
+    warn "hermes: NOT FOUND or checkout unreadable ($HERMES_HOME/hermes-agent)"
+    fail=1
+  fi
+  vcheck "podman" podman --version "podman version $PODMAN_VERSION"
   if systemctl is-active --quiet file-manager 2>/dev/null; then
-    echo "  file-manager: active (port $FMJS_PORT)"
+    ok "file-manager: active (port $FMJS_PORT)"
   else
-    echo "  file-manager: not active"
+    warn "file-manager: not active"
+    fail=1
   fi
+  # OpenSSH is opt-in on ibox: report only, never fail the verify.
   if systemctl is-active --quiet sshd-6800 2>/dev/null; then
-    echo "  openssh :6800: active"
+    ok "openssh :6800: active"
   else
-    echo "  openssh :6800: not active"
+    warn "openssh :6800: not active (opt-in lane)"
   fi
-  ok "verify done"
+  if (( fail )); then
+    warn "verify FAILED — missing/skewed tools above; reinstall the lane(s)"
+    return 1
+  fi
+  ok "verify done — all pins match"
+  return 0
 }
 
-if [[ $VERIFY -eq 1 ]]; then phase_verify; exit 0; fi
+if [[ $VERIFY -eq 1 ]]; then phase_verify; exit $?; fi
 [[ $DO_TS -eq 1 ]] && phase_apt
 [[ $DO_TS -eq 1 ]] && phase_ts
 [[ $DO_NODE -eq 1 ]] && phase_node

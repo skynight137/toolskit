@@ -36,6 +36,18 @@
   --go: #177a3d;
   --stop: #c22e28;
   --info: #1f5fa6;
+  /* Syntax highlighting (File Manager preview/editor, highlight.js
+     token classes below). Tuned for --surface in each mode. */
+  --code-keyword: #6d28d9;
+  --code-string: #177a3d;
+  --code-number: #b45309;
+  --code-comment: #8a8676;
+  --code-title: #1f5fa6;
+  --code-type: #0f766e;
+  --code-attr: #9a3412;
+  --code-tag: #b91c1c;
+  --code-builtin: #0e7490;
+  --code-literal: #c2410c;
   --radius: 6px;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface2);
@@ -58,7 +70,81 @@
     --go: #3ecf6e;
     --stop: #f0524a;
     --info: #6ea8d8;
+    --code-keyword: #b79cff;
+    --code-string: #6fd598;
+    --code-number: #f5b83d;
+    --code-comment: #7d7a6e;
+    --code-title: #7db8e8;
+    --code-type: #4cc9b0;
+    --code-attr: #f0a35e;
+    --code-tag: #f28b82;
+    --code-builtin: #67c7d4;
+    --code-literal: #fb923c;
   }
+}
+
+/* highlight.js token classes (File Manager code preview/editor).
+   Only colors — layout, font, and wrapping live in the component. */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-template-tag,
+.hljs-meta .hljs-keyword {
+  color: var(--code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--code-string);
+}
+.hljs-number {
+  color: var(--code-number);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-deletion {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section,
+.hljs-name {
+  color: var(--code-title);
+}
+.hljs-title.class_,
+.hljs-type,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--code-type);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--code-attr);
+}
+.hljs-tag,
+.hljs-meta {
+  color: var(--code-tag);
+}
+.hljs-built_in,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link {
+  color: var(--code-builtin);
+}
+.hljs-literal,
+.hljs-params {
+  color: var(--code-literal);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
 }
 
 .font-data {

@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, ChevronsLeftRight, ChevronsRightLeft, CircleHelp, Info, LayoutGrid, Maximize2, RefreshCw, Search, Table2, X } from "lucide-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, ChevronsLeftRight, ChevronsRightLeft, CircleHelp, Eye, EyeOff, FolderPlus, Info, LayoutGrid, Maximize2, RefreshCw, Search, Table2, Upload, X } from "lucide-react";
+import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
 import { api, type ApiResponse } from "./api";
+import { FileManagerSection, type FileManagerHandle } from "./FileManagerSection";
 
 const FIELDS = actionFields<typeof Actions>();
 
 // Versioned in git from here on; bump GOV_VERSION on every change
-export const GOV_VERSION = "1.1.1";
+// (footer shows it, main.tsx logs it). 1.1.0: File Manager tab moved
+// in from the standalone File Manager space. 1.1.1: File Manager
+// toolbar consolidation — single (global) Refresh, serving path as
+// the subtitle under the tab name, New Folder / Unggah / show-hidden
+// moved into the menu-bar toolbar. 1.2.0: File Manager word-wrap
+// toggle, persistent bookmarks (full path; folder navigates, file
+// opens its preview), and zip / tar.gz archive creation. 1.3.0:
+// File Manager line numbers + syntax highlighting in the text/code
+// preview and editor (highlight.js core + selected grammars), and
+// the preview-by-size rule (any file ≤512 KB reviewable inline:
+// text as text, true binary as hex dump; above 512 KB a truncated
+// preview with notice + full download, editing disabled).
+export const GOV_VERSION = "1.3.0";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
@@ -20,6 +33,7 @@ type SectionId =
   | "ports"
   | "skills"
   | "mcp"
+  | "files"
   | "trash";
 
 type ViewMode = "table" | "board";
@@ -137,7 +151,7 @@ function ViewToggle(props: {
         className="flex items-center justify-center px-2.5 py-1.5"
         style={{
           background: active ? "var(--accent)" : "transparent",
-          color: active ? "#101014" : "var(--dim)",
+          color: active ? "var(--on-accent)" : "var(--dim)",
         }}
       >
         <Icon size={16} strokeWidth={2.2} aria-hidden />
@@ -228,7 +242,7 @@ function TextOverlay(props: {
             <button
               type="button"
               onClick={props.onEdit}
-              className="px-3 py-2 text-sm font-bold text-black"
+              className="px-3 py-2 text-sm font-bold text-[var(--on-accent)]"
               style={{ background: "var(--accent)", borderRadius: "var(--radius)" }}
             >
               {props.editLabel ?? "Edit"}
@@ -348,15 +362,22 @@ function ToolIconBtn(props: {
  * alat membentuk satu klaster kanan tanpa jarak kosong di antaranya.
  * Grup alat bisa dilipat / dibentangkan ke kanan lewat tombol panah
  * ganda di ujung baris (hide/show toolbar); nama menu dan Refresh
- * selalu tampil. Baris ini TIDAK PERNAH membungkus (flex-nowrap): nama
+ * selalu tampil. Baris ini tidak membungkus (flex-nowrap) kecuali tab
+ * ber-alat-khas di lebar ponsel (lihat `stacked` di bawah): nama
  * menu yang panjang dipotong ellipsis, dan pencarian tampil sebagai
  * ikon kaca pembesar saja — ketuk ikonnya baru kolom input mengembang
  * ke kiri (mengambil ruang nama menu, bukan mendorong Refresh /
  * tombol lipat ke baris bawah). Tombol X di kolom yang mengembang /
- * Escape menutup pencarian kembali jadi ikon (query ikut dibersihkan). */
+ * Escape menutup pencarian kembali jadi ikon (query ikut dibersihkan).
+ * Tiap tab boleh mengisi slotnya sendiri: `subtitle` = baris deskripsi
+ * kecil tepat di bawah nama menu (FILE MANAGER: path yang sedang
+ * di-serving), `extraTools` = tombol ikon khas tab itu di klaster alat
+ * (FILE MANAGER: folder baru / unggah / tampilkan tersembunyi, sebagai
+ * pengganti toggle tabel/board yang memang tidak ada di tab itu). */
 
 function SectionMenuBar(props: {
   title: string;
+  subtitle?: ReactNode;
   toolsOpen: boolean;
   onToggleTools: () => void;
   onInfo: () => void;
@@ -367,10 +388,18 @@ function SectionMenuBar(props: {
     value: string;
     onChange: (v: string) => void;
   } | null;
-  view: ViewMode;
+  // null = section has no table/board toggle (FILE MANAGER).
+  view: ViewMode | null;
   onViewChange: (v: ViewMode) => void;
+  // Tombol ikon khas section aktif, dirender di klaster alat setelah
+  // pencarian (sebelum toggle tabel/board bila ada).
+  extraTools?: ReactNode;
   refreshDisabled: boolean;
+  // Ikon Refresh berputar tanpa menonaktifkan tombolnya (FILE MANAGER:
+  // daftar folder / pratinjau sedang dimuat ulang).
+  refreshSpinning?: boolean;
   onRefresh: () => void;
+  refreshLabel?: string;
   meta: ReactNode;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -387,17 +416,36 @@ function SectionMenuBar(props: {
     props.search?.onChange("");
     setSearchOpen(false);
   };
+  // Tab dengan alat khas (FILE MANAGER: +3 tombol ikon dan subtitle
+  // serving) tidak muat satu baris di lebar ponsel — klaster alatnya
+  // turun ke baris kedua (rata kanan) di bawah nama menu + Refresh,
+  // dan kembali satu baris mulai breakpoint sm. Tab lain tetap satu
+  // baris seperti semula di semua lebar.
+  const stacked = Boolean(props.extraTools);
   return (
-    <div className="flex flex-nowrap items-center gap-2">
-      <h1
-        className="font-data min-w-0 shrink truncate text-lg font-bold tracking-wide"
-        title={props.title}
-      >
-        {props.title}
-      </h1>
+    <div
+      className={`flex items-center gap-2 ${
+        stacked ? "flex-wrap" : "flex-nowrap"
+      }`}
+    >
+      <div className={`min-w-0 shrink ${stacked ? "order-1 flex-1" : ""}`}>
+        <h1
+          className="font-data truncate text-lg font-bold leading-tight tracking-wide"
+          title={props.title}
+        >
+          {props.title}
+        </h1>
+        {props.subtitle}
+      </div>
       <div
         className={`ml-auto flex min-w-0 items-center gap-2 overflow-hidden transition-[max-width,opacity] duration-300${
           searchOpen ? " flex-1" : ""
+        }${
+          stacked
+            ? ` order-3 w-full justify-end sm:order-2 sm:w-auto${
+                props.toolsOpen ? "" : " hidden sm:flex"
+              }`
+            : ""
         }`}
         style={{
           maxWidth: props.toolsOpen ? "44rem" : 0,
@@ -459,9 +507,16 @@ function SectionMenuBar(props: {
               <Search size={16} strokeWidth={2.2} aria-hidden />
             </button>
           ))}
-        <ViewToggle view={props.view} onChange={props.onViewChange} />
+        {props.extraTools}
+        {props.view && (
+          <ViewToggle view={props.view} onChange={props.onViewChange} />
+        )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div
+        className={`flex shrink-0 items-center gap-2${
+          stacked ? " order-2 sm:order-3" : ""
+        }`}
+      >
         {props.meta}
         <button
           type="button"
@@ -469,14 +524,24 @@ function SectionMenuBar(props: {
           onClick={props.onRefresh}
           className="flex shrink-0 items-center justify-center border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-[var(--dim)] hover:text-[var(--accent-ink)] disabled:opacity-50"
           style={{ borderRadius: "var(--radius)" }}
-          aria-label="Refresh — jalankan scan baru untuk semua data panel"
-          title="Refresh — jalankan scan baru untuk semua data panel"
+          aria-label={
+            props.refreshLabel ??
+            "Refresh — jalankan scan baru untuk semua data panel"
+          }
+          title={
+            props.refreshLabel ??
+            "Refresh — jalankan scan baru untuk semua data panel"
+          }
         >
           <RefreshCw
             size={16}
             strokeWidth={2.2}
             aria-hidden
-            className={props.refreshDisabled ? "animate-spin" : undefined}
+            className={
+              props.refreshDisabled || props.refreshSpinning
+                ? "animate-spin"
+                : undefined
+            }
           />
         </button>
         <ToolIconBtn
@@ -648,6 +713,21 @@ function SectionGuide(props: {
         CONNECTOR.md bila yaml tidak ada).
       </p>
     ),
+    files: (
+      <p>
+        File manager untuk berkas asli di VM ini, root-nya /home/hatch
+        (~) — bukan snapshot: daftar folder, pratinjau, dan semua
+        tindakan (unggah, unduh, sunting teks, word wrap, bookmark,
+        arsip zip / tar.gz, ganti nama, hapus, buat folder, SHA-256)
+        bekerja langsung pada filesystem host saat itu juga. Bookmark
+        adalah satu-satunya state tab ini yang disimpan panel (jalur +
+        jenisnya saja, bukan isi berkas). Jalur yang keluar dari root —
+        lewat .. maupun symlink — ditolak; di dalam root tidak ada yang
+        dikunci, termasuk .ssh dan .env. Tab ini pindahan dari Space
+        File Manager yang berdiri sendiri, jadi satu panel Governance
+        membawa semuanya.
+      </p>
+    ),
     trash: (
       <p>
         Isi trash VM di ~/.local/share/Trash/hatch — dibaca live dari
@@ -758,6 +838,48 @@ function SectionGuide(props: {
         lihat penuh di overlay.
       </p>
     ),
+    files: (
+      <p>
+        Ketuk folder untuk masuk, ketuk berkas untuk pratinjau (teks /
+        kode bisa disunting sebaris lalu disimpan; gambar, audio, video,
+        dan PDF tampil sebaris). Di bawah nama menu tertulis path yang
+        sedang di-serving (root-nya /home/hatch), breadcrumb menunjukkan
+        jalur saat ini, dan kolom "Ke jalur…" melompat langsung ke folder
+        atau berkas (mis. workspace/ts-spaces atau ~/.ssh/config).
+        Pencarian di toolbar menyaring nama di folder yang sedang dibuka;
+        tombol Nama / Ukuran / Diubah mengurutkan (folder selalu di atas).
+        Alat khas tab ini duduk di toolbar nama menu: ikon folder membuat
+        folder baru, ikon unggah mengunggah berkas (menanyakan dulu
+        sebelum menimpa berkas yang sudah ada), dan ikon mata menampilkan
+        berkas tersembunyi (dotfiles). Menu ⋯ di tiap baris: pratinjau,
+        unduh, bookmark, arsipkan, ganti nama, hapus — hapus folder
+        beserta isinya butuh centang eksplisit di dialognya. Di
+        pratinjau teks / kode ada tombol Wrap untuk menghidupkan /
+        mematikan word wrap (pilihan tersimpan di peramban), tombol
+        Baris untuk nomor baris, dan tombol Warna untuk syntax
+        highlighting menurut ekstensi berkas (keduanya juga berlaku
+        di editor dan tersimpan di peramban; berkas sangat besar
+        tampil polos agar tetap ringan). Pratinjau hanya dibatasi
+        ukuran: berkas apa pun ≤512 KB bisa direview sebaris —
+        yang isinya teks (mis. unit .service) tampil dan bisa
+        disunting sebagai teks, yang biner sejati tampil sebagai
+        hex dump; di atas 512 KB pratinjau terpotong pada batas
+        itu dengan pemberitahuan dan tombol unduh isi penuh
+        (tidak bisa disunting dari pratinjau terpotong). Bookmark
+        menyimpan jalur penuh dan persisten: ikon bookmark di ujung
+        breadcrumb menandai folder yang sedang dibuka, tombol Bookmark
+        di pratinjau menandai berkasnya, dan daftar bookmark tampil di
+        atas daftar berkas — ketuk bookmark folder untuk melompat ke
+        foldernya, ketuk bookmark berkas untuk langsung membuka
+        pratinjaunya. Arsipkan… membuat berkas .zip atau .tar.gz dari
+        berkas / folder terpilih, disimpan di folder yang sama dan bisa
+        langsung diunduh dari dialognya. Refresh di tab ini hanya
+        menyegarkan daftar folder dan pratinjau File Manager — tidak
+        menjalankan scan panel dan tidak menyentuh tab lain. Posisi
+        folder dan pratinjau yang terbuka tetap dipertahankan saat pindah
+        tab lain lalu kembali.
+      </p>
+    ),
     trash: (
       <p>
         Restore mengembalikan entri aktif ke ORIGINAL PATH-nya; bila di
@@ -785,6 +907,9 @@ function SectionGuide(props: {
             agent (biasanya selesai dalam hitungan detik), untuk semua
             section (SERVICE, HOOKS, CRON, PORT, SKILLS, MCP) dan membaca
             ulang KANBAN — data baru tampil begitu snapshot masuk.
+            FILE MANAGER pengecualian: ia membaca filesystem langsung,
+            bukan snapshot, dan Refresh di tab itu hanya menyegarkan
+            daftar folder dan pratinjau.
             Scan yang menggantung tanpa hasil otomatis dianggap gagal
             setelah 3 menit (tidak menggantung selamanya), dan kontrol
             service scope user menghidupkan kembali user manager (user@0)
@@ -802,9 +927,13 @@ function SectionGuide(props: {
             menu, ikon (?) membuka panduan ini, kolom pencarian menyaring
             baris pada menu yang aktif, ikon tabel/board mengganti
             tampilan, dan Refresh menjalankan scan baru untuk seluruh
-            panel. Tombol panah ganda di ujung kanan baris melipat /
-            membentangkan toolbar itu — nama menu dan Refresh tetap
-            tampil saat toolbar terlipat.
+            panel. FILE MANAGER mengisi slot yang sama dengan alatnya
+            sendiri (folder baru, unggah, tampilkan berkas tersembunyi)
+            sebagai pengganti ikon tabel/board, dan Refresh di tab itu
+            hanya menyegarkan daftar foldernya, bukan scan panel. Tombol
+            panah ganda di ujung kanan baris melipat / membentangkan
+            toolbar itu — nama menu dan Refresh tetap tampil saat toolbar
+            terlipat.
           </p>
           <GuideH>TABEL &amp; BOARD</GuideH>
           <p>
@@ -973,6 +1102,7 @@ const SECTIONS: { id: SectionId; label: string; short: string }[] = [
   { id: "ports", label: "PORT", short: "PT" },
   { id: "skills", label: "SKILLS", short: "SK" },
   { id: "mcp", label: "MCP", short: "MC" },
+  { id: "files", label: "FILE MANAGER", short: "FM" },
   { id: "trash", label: "TRASH", short: "TR" },
 ];
 
@@ -997,6 +1127,7 @@ const SECTION_SEARCH: Record<
     placeholder: "cari slug / nama / deskripsi / tag…",
   },
   mcp: { label: "Cari MCP / connector", placeholder: "cari connector…" },
+  files: { label: "Cari berkas", placeholder: "saring folder ini…" },
   trash: { label: "Cari trash", placeholder: "cari path / status / trash_id…" },
 };
 
@@ -2247,7 +2378,7 @@ function ApprovalsSection({
                   type="button"
                   disabled={reopenSel.isPending}
                   onClick={() => reopenSel.mutate()}
-                  className="px-4 py-2 text-sm font-bold text-black"
+                  className="px-4 py-2 text-sm font-bold text-[var(--on-accent)]"
                   style={{ background: "var(--accent)", borderRadius: "var(--radius)" }}
                 >
                   Buka kembali ({selExpired.length})
@@ -2571,7 +2702,7 @@ function ReturnToPendingEditor(props: {
           type="button"
           disabled={props.saving}
           onClick={props.onSubmit}
-          className="px-3 py-1 text-xs font-bold text-black"
+          className="px-3 py-1 text-xs font-bold text-[var(--on-accent)]"
           style={{ background: "var(--accent)", borderRadius: "var(--radius)" }}
         >
           Kembalikan ke PENDING
@@ -2610,7 +2741,7 @@ function NoteEditor(props: {
           type="button"
           disabled={props.saving}
           onClick={props.onSave}
-          className="px-3 py-1 text-xs font-bold text-black"
+          className="px-3 py-1 text-xs font-bold text-[var(--on-accent)]"
           style={{ background: "var(--accent)", borderRadius: "var(--radius)" }}
         >
           Simpan
@@ -2743,7 +2874,7 @@ function AddApprovalForm({ onDone }: { onDone: () => void }) {
       <button
         type="submit"
         disabled={add.isPending}
-        className="mt-3 px-4 py-2 text-sm font-bold text-black"
+        className="mt-3 px-4 py-2 text-sm font-bold text-[var(--on-accent)]"
         style={{ background: "var(--accent)", borderRadius: "var(--radius)" }}
       >
         Tambah proposal (pending)
@@ -4189,8 +4320,23 @@ export function App() {
     ports: { q: "", view: "table" },
     skills: { q: "", view: "board" },
     mcp: { q: "", view: "board" },
+    files: { q: "", view: "table" },
     trash: { q: "", view: "table" },
   });
+  // FILE MANAGER: path folder aktif + tampilkan-tersembunyi dipegang di
+  // sini karena keduanya tampil di baris nama menu (subtitle "serving: …"
+  // di bawah nama tab, ikon mata di toolbar); section-nya menerima lewat
+  // prop dan tetap mounted saat tab lain aktif. Aksi folder-baru / unggah
+  // dipanggil lewat handle imperatif (dialog + input berkasnya tinggal di
+  // dalam section). Ikon Refresh global berputar selama query FM berjalan.
+  const [fmPath, setFmPath] = useState("");
+  const [fmShowHidden, setFmShowHidden] = useState(false);
+  const fmRef = useRef<FileManagerHandle | null>(null);
+  const fmFetching =
+    useIsFetching({ queryKey: ["fm-listDir"] }) +
+      useIsFetching({ queryKey: ["fm-preview"] }) >
+    0;
+
   const activeTools: SectionTools = {
     q: toolState[section].q,
     onQChange: (v) =>
@@ -4348,6 +4494,7 @@ export function App() {
     ports: data ? data.ports.length : null,
     skills: data ? data.skills.length : null,
     mcp: data ? data.mcpServers.length : null,
+    files: null,
     // Badge TRASH = entri aktif (yang masih bisa di-restore), bukan
     // total termasuk husk restored/expired.
     trash: data
@@ -4415,12 +4562,26 @@ export function App() {
         </nav>
 
           {/* Baris nama menu + toolbar: (!) info, (?) panduan, pencarian,
-              toggle tabel/board, Refresh — semua satu baris dengan nama
-              menu; grup alat bisa dilipat dari tombol di ujung kanan.
-              Paragraf penjelasan header yang dulu tampil permanen kini
-              tinggal di overlay info / panduan. */}
+              toggle tabel/board (atau alat khas tab, mis. FILE MANAGER:
+              folder baru / unggah / tampilkan tersembunyi), Refresh —
+              semua satu baris dengan nama menu; grup alat bisa dilipat
+              dari tombol di ujung kanan. Paragraf penjelasan header yang
+              dulu tampil permanen kini tinggal di overlay info / panduan. */}
           <SectionMenuBar
             title={SECTIONS.find((s) => s.id === section)?.label ?? ""}
+            subtitle={
+              section === "files" ? (
+                <p
+                  className="font-data truncate text-[11px] leading-tight text-[var(--dim)]"
+                  title={`serving: /home/hatch${fmPath ? `/${fmPath}` : ""}`}
+                >
+                  serving: /home/hatch{fmPath ? `/${fmPath}` : ""}
+                  {toolState.files.q
+                    ? ` · saringan: "${toolState.files.q}"`
+                    : ""}
+                </p>
+              ) : undefined
+            }
             toolsOpen={toolsOpen}
             onToggleTools={() => setToolsOpen((v) => !v)}
             onInfo={() => setGuide("info")}
@@ -4435,12 +4596,70 @@ export function App() {
                   }
                 : null
             }
-            view={activeTools.view}
+            view={section === "files" ? null : activeTools.view}
             onViewChange={activeTools.onViewChange}
-            refreshDisabled={scanPhase === "scanning" || refresh.isPending}
-            onRefresh={() => refresh.mutate()}
+            extraTools={
+              section === "files" ? (
+                <>
+                  <ToolIconBtn
+                    label="Buat folder baru"
+                    onClick={() => fmRef.current?.openMkdir()}
+                  >
+                    <FolderPlus size={16} strokeWidth={2.2} aria-hidden />
+                  </ToolIconBtn>
+                  <ToolIconBtn
+                    label="Unggah berkas"
+                    onClick={() => fmRef.current?.openUpload()}
+                  >
+                    <Upload size={16} strokeWidth={2.2} aria-hidden />
+                  </ToolIconBtn>
+                  <ToolIconBtn
+                    label={
+                      fmShowHidden
+                        ? "Sembunyikan berkas tersembunyi"
+                        : "Tampilkan berkas tersembunyi"
+                    }
+                    onClick={() => setFmShowHidden((v) => !v)}
+                    pressed={fmShowHidden}
+                  >
+                    {fmShowHidden ? (
+                      <Eye size={16} strokeWidth={2.2} aria-hidden />
+                    ) : (
+                      <EyeOff size={16} strokeWidth={2.2} aria-hidden />
+                    )}
+                  </ToolIconBtn>
+                </>
+              ) : undefined
+            }
+            refreshDisabled={
+              section !== "files" &&
+              (scanPhase === "scanning" || refresh.isPending)
+            }
+            refreshSpinning={section === "files" && fmFetching}
+            onRefresh={() => {
+              if (section === "files") {
+                // Satu-satunya Refresh di tab ini (refresh bawaan File
+                // Manager sudah dihapus): hanya query FM yang
+                // disegarkan — TANPA scan panel dan tanpa menyentuh
+                // snapshot tab governance lain (gov-state tidak
+                // di-invalidate, refreshData tidak dipanggil).
+                void queryClient.invalidateQueries({
+                  queryKey: ["fm-listDir"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["fm-preview"],
+                });
+              } else {
+                refresh.mutate();
+              }
+            }}
+            refreshLabel={
+              section === "files"
+                ? "Refresh — segarkan daftar folder File Manager saja, tanpa scan tab lain"
+                : undefined
+            }
             meta={
-              data ? (
+              section !== "files" && data ? (
                 <span className="font-data hidden text-[11px] text-[var(--dim)] sm:inline">
                   snapshot: {fmtRefresh(data.refreshedAt)}
                 </span>
@@ -4455,7 +4674,7 @@ export function App() {
               onClose={() => setGuide(null)}
             />
           )}
-          {scanMsg && (
+          {section !== "files" && scanMsg && (
             <p
               role="status"
               className="mt-2 border px-3 py-2 text-xs"
@@ -4482,7 +4701,7 @@ export function App() {
               {scanMsg}
             </p>
           )}
-          {scanPhase === "idle" && data?.scan.status === "running" && (
+          {section !== "files" && scanPhase === "idle" && data?.scan.status === "running" && (
             <p
               role="status"
               className="mt-2 border border-[var(--border)] px-3 py-2 text-xs text-[var(--dim)]"
@@ -4496,7 +4715,7 @@ export function App() {
               scan yang sama, tidak memulai duplikat.
             </p>
           )}
-          {scanPhase === "idle" && data?.scan.status === "failed" && (
+          {section !== "files" && scanPhase === "idle" && data?.scan.status === "failed" && (
             <p
               role="status"
               className="mt-2 border border-[var(--stop)] px-3 py-2 text-xs text-[var(--stop)]"
@@ -4507,17 +4726,17 @@ export function App() {
               Refresh untuk mencoba lagi.
             </p>
           )}
-          {data?.scanError && (
+          {section !== "files" && data?.scanError && (
             <p className="mt-2 border border-[var(--stop)] px-3 py-2 text-xs text-[var(--stop)]" style={{ borderRadius: "var(--radius)" }}>
               Pembaruan otomatis terakhir ada error: {data.scanError}
             </p>
           )}
 
           <div className="mt-4">
-            {state.isPending && (
+            {section !== "files" && state.isPending && (
               <p className="py-10 text-center text-sm text-[var(--dim)]">Memuat…</p>
             )}
-            {state.error && (
+            {section !== "files" && state.error && (
               <p className="py-10 text-center text-sm text-[var(--stop)]">
                 Gagal memuat data. Coba lagi sebentar.
               </p>
@@ -4529,6 +4748,25 @@ export function App() {
             {data && section === "ports" && <PortsSection state={data} tools={activeTools} />}
             {data && section === "skills" && <SkillsSection state={data} tools={activeTools} />}
             {data && section === "mcp" && <McpSection state={data} tools={activeTools} />}
+            {/* FILE MANAGER stays mounted (hidden on other tabs) so its
+                folder / preview / edit draft survive tab switches; it
+                does not depend on the governance snapshot (data). */}
+            <div hidden={section !== "files"} className={section === "files" ? undefined : "hidden"}>
+              <FileManagerSection
+                ref={fmRef}
+                tools={{
+                  q: toolState.files.q,
+                  onQChange: (v) =>
+                    setToolState((prev) => ({
+                      ...prev,
+                      files: { ...prev.files, q: v },
+                    })),
+                }}
+                path={fmPath}
+                onPathChange={setFmPath}
+                showHidden={fmShowHidden}
+              />
+            </div>
             {data && section === "trash" && <TrashSection state={data} tools={activeTools} />}
           </div>
 

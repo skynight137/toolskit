@@ -10,7 +10,22 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — agent-link 1.0.3: client `ask` auto-polls
+- `(this commit)` — Governance Space v1.3.0: File Manager merged into
+  the Governance template (`platform/muse/spaces/governance/`) as a
+  FILE MANAGER tab, so a fresh Muse VM installs one Space with every
+  feature (the server-side `tools/file-manager.js` is not a Space).
+  Browse `/home/hatch`, breadcrumb + go-to-path, preview/edit with
+  line numbers, syntax highlighting (highlight.js) and word-wrap
+  toggle, upload/download, rename/delete/mkdir, SHA-256, dotfiles,
+  sorting, persistent full-path bookmarks (file bookmark opens its
+  preview directly; migration `0011_add_fm_bookmarks_table.sql`),
+  archive dir/file to `.zip`/`.tar.gz`. Preview rule: every file
+  ≤512 KB is reviewable regardless of type (true binaries as hex
+  dump; above 512 KB truncated preview + full download). Global
+  refresh is tab-aware: refreshing File Manager does not rescan the
+  governance tabs. Built and reviewed live on muse-zoro 2026-12-12
+  (Xi: passed), then synced into this template.
+- `ca29bc1` — agent-link 1.0.3: client `ask` auto-polls
   `GET /jobs/<id>` when the SSE stream ends without a result (peer
   server restart mid-job killed the stream in the muse-zoro sync;
   the job survives server-side). Proven by restarting the unit

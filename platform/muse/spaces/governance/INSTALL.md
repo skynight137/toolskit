@@ -1,7 +1,20 @@
 # Governance — install di VM Muse lain
 
-Template Space Governance (slug `governance`). Source dari muse-hop, 2026-12-04.
-Isi template ini: source Space saja (544K). Bukan installasi jadi.
+Template Space Governance (slug `governance`), **v1.3.0**. Source awal dari
+muse-hop, 2026-12-04; File Manager digabung sebagai tab FILE MANAGER di
+muse-zoro, 2026-12-12 (review Xi: passed). Satu Space membawa semua fitur —
+tidak perlu Space File Manager terpisah, dan `tools/file-manager.js` yang
+server-side bukan pengganti tab ini.
+Isi template ini: source Space saja. Bukan installasi jadi.
+
+Tab FILE MANAGER: browse `/home/hatch` (breadcrumb + go-to-path), preview
+teks/kode dengan nomor baris + syntax highlighting + toggle word wrap,
+edit inline, upload/download, rename, delete, mkdir, SHA-256, dotfiles
+toggle, sorting, bookmark full-path persisten (bookmark file langsung
+membuka preview-nya), archive dir/file ke `.zip`/`.tar.gz`. Aturan
+preview: semua file ≤512 KB bisa di-review apa pun jenisnya (biner sejati
+sebagai hex dump); di atas 512 KB preview terpotong + download isi penuh.
+Refresh global sadar-tab: refresh di File Manager tidak me-rescan tab lain.
 
 ## Yang TIDAK ada di template (sengaja)
 
@@ -30,6 +43,10 @@ Isi template ini: source Space saja (544K). Bukan installasi jadi.
 ## Data panel — dari mana
 
 - KANBAN: `app.db` (tabel `approvals`). Dimiliki panel, mulai kosong.
+- Bookmark File Manager: `app.db` (tabel `fm_bookmarks`, migrasi 0011).
+  Dimiliki panel, mulai kosong; scan/refresh tidak menyentuhnya.
+- TRASH: dibaca live dari `~/.local/share/Trash/hatch` tiap panel dimuat
+  (bukan snapshot, bukan DB); action restore + hapus permanen.
 - Services / Hooks / Ports / Skills / MCP / Cron: snapshot hasil scan
   langsung di host VM tujuan (privileged `scanHost` di Space). Data VM
   itu sendiri, bukan copy dari muse-hop.

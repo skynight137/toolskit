@@ -57,21 +57,42 @@
 // commands and lands in seconds; the payload shape is exactly the
 // saveScan request shape, so refreshData saves it through the same
 // applyScan path the agent task used.
+//
+// fm* bridges are the File Manager tab (moved in from the standalone
+// File Manager space, 2026-12-12; itself a port of the toolskit
+// file-manager.js v1.0.0 feature set): every handler works on the REAL
+// host filesystem rooted at /home/hatch. Paths arriving from the
+// actions are root-relative ("workspace/notes.md"); each handler
+// resolves them against the root and refuses anything that escapes it
+// — lexically (`..`) or via a symlink (realpath check). Nothing inside
+// the root is otherwise locked: at the owner's explicit request
+// (2026-12-08) there is no secret-path gate, so .ssh contents, .env
+// files, keys and credentials are fully readable, editable,
+// downloadable and deletable like any other file — this is the owner's
+// own VM and their own files. fm* handlers never throw: failures come
+// back in the `error` field (Indonesian, operator-facing) and the
+// action layer turns a non-empty error into a thrown action error.
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, type Dirent } from "node:fs";
 import {
 cp,
 lstat,
 mkdir,
+open,
 readFile,
 readdir,
+realpath,
 rename,
 rm,
+rmdir,
 stat,
+unlink,
 writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import {
 definePrivilegedContracts,
@@ -81,6 +102,221 @@ z,
 
 /** Host keeper that repairs dbus + the user-manager config link + user@0. */
 const KEEPER_PATH = "/usr/local/sbin/user-manager-keeper.sh";
+
+// ---------- File Manager (fm*) constants & helpers ----------
+
+const FM_ROOT = "/home/hatch";
+
+/** Text previews are capped so a huge log cannot freeze the page. */
+const FM_TEXT_PREVIEW_MAX = 512 * 1024;
+/** Media/PDF previews and downloads cross the action boundary as base64. */
+const FM_BINARY_MAX = 20 * 1024 * 1024;
+const FM_DOWNLOAD_MAX = 32 * 1024 * 1024;
+/** Uploads / saves: decoded byte cap for one writeFile call. */
+const FM_WRITE_MAX = 32 * 1024 * 1024;
+/** sha256 is streamed, but still capped to keep the call bounded. */
+const FM_HASH_MAX = 256 * 1024 * 1024;
+
+const fmEntrySchema = z.object({
+  name: z.string(),
+  kind: z.enum(["dir", "file"]),
+  size: z.number(),
+  mtimeMs: z.number(),
+  category: z.string(),
+  secret: z.boolean(),
+});
+
+// ---------- path safety ----------
+
+/**
+ * Resolves a root-relative path to an absolute path inside FM_ROOT.
+ * Returns an Indonesian error string when the path escapes the root.
+ */
+function fmResolveRel(rel: string): { abs: string } | { error: string } {
+  const clean = rel.replace(/^\/+/, "");
+  const abs = resolve(FM_ROOT, clean);
+  if (abs !== FM_ROOT && !abs.startsWith(FM_ROOT + sep)) {
+    return { error: "Jalur di luar root /home/hatch ditolak." };
+  }
+  return { abs };
+}
+
+/**
+ * Symlink-escape check: the real path of an existing target (or of the
+ * parent, for not-yet-created files) must stay inside the real root.
+ */
+async function fmConfined(abs: string): Promise<boolean> {
+  const realRoot = await realpath(FM_ROOT).catch(() => FM_ROOT);
+  let target = abs;
+  for (;;) {
+    try {
+      const real = await realpath(target);
+      return real === realRoot || real.startsWith(realRoot + sep);
+    } catch {
+      const parent = dirname(target);
+      if (parent === target) return false;
+      target = parent;
+    }
+  }
+}
+
+// ---------- file typing (mirrors file-manager.js tables) ----------
+
+const FM_IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".svg"]);
+const FM_VIDEO_EXT = new Set([".mp4", ".webm", ".ogv", ".mov"]);
+const FM_AUDIO_EXT = new Set([".mp3", ".wav", ".ogg", ".m4a", ".flac"]);
+const FM_ARCHIVE_EXT = new Set([".zip", ".tar", ".gz", ".tgz", ".rar", ".7z", ".bz2"]);
+const FM_CODE_EXT = new Set([
+  ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".py", ".rb", ".go", ".rs",
+  ".java", ".c", ".h", ".cpp", ".cc", ".hpp", ".cs", ".php", ".swift", ".kt",
+  ".kts", ".scala", ".lua", ".pl", ".r", ".dart", ".vue", ".sh", ".bash",
+  ".zsh", ".ps1", ".sql", ".graphql", ".gql", ".dockerfile",
+]);
+const FM_TEXT_EXT = new Set([
+  ".txt", ".md", ".markdown", ".log", ".csv", ".json", ".jsonc", ".yaml",
+  ".yml", ".toml", ".ini", ".conf", ".cfg", ".xml", ".html", ".htm", ".css",
+  ".scss", ".less", ".properties", ".gitignore", ".editorconfig", ".pub",
+  // systemd units + friends (INI-shaped text; a .service must never
+  // be classified binary — see also the content sniff in fmReadFile,
+  // which is the actual guarantee for unknown extensions).
+  ".service", ".timer", ".socket", ".mount", ".automount", ".target",
+  ".path", ".slice", ".scope", ".desktop", ".rules", ".list", ".sources",
+  ".text", ".asc", ".pem", ".crt",
+]);
+const FM_CODE_NAMES = new Set(["dockerfile", "makefile", "brewfile", "gradlew"]);
+/** Extensionless names that are plain text (SSH config/keys, dot-env style). */
+const FM_TEXT_NAMES = new Set([
+  "config", "authorized_keys", "known_hosts",
+  "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+]);
+
+const FM_MIME: Record<string, string> = {
+  ".html": "text/html", ".htm": "text/html", ".css": "text/css",
+  ".js": "application/javascript", ".mjs": "application/javascript",
+  ".json": "application/json", ".xml": "application/xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp",
+  ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif",
+  ".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/plain",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg",
+  ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+  ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac",
+  ".zip": "application/zip", ".csv": "text/csv",
+};
+
+function fmExtOf(name: string): string {
+  const i = name.lastIndexOf(".");
+  return i > 0 ? name.slice(i).toLowerCase() : "";
+}
+
+function fmCategoryOf(name: string, isDir: boolean): string {
+  if (isDir) return "folder";
+  const lower = name.toLowerCase();
+  // .env / .env.local / … are plain text and must open in the text editor.
+  if (lower === ".env" || lower.startsWith(".env.")) return "text";
+  if (FM_TEXT_NAMES.has(lower)) return "text";
+  const ext = fmExtOf(name);
+  if (FM_IMAGE_EXT.has(ext)) return "image";
+  if (FM_VIDEO_EXT.has(ext)) return "video";
+  if (FM_AUDIO_EXT.has(ext)) return "audio";
+  if (ext === ".pdf") return "pdf";
+  if (FM_ARCHIVE_EXT.has(ext)) return "archive";
+  if (FM_CODE_EXT.has(ext) || FM_CODE_NAMES.has(name.toLowerCase())) return "code";
+  if (FM_TEXT_EXT.has(ext)) return "text";
+  return "file";
+}
+
+function fmMimeOf(name: string): string {
+  return FM_MIME[fmExtOf(name)] ?? "application/octet-stream";
+}
+
+/** Content sniff for the preview rule (operator, 2026-12-12): every
+ *  file at or under the preview size limit can be reviewed, whatever
+ *  its extension — classification by name must never refuse a
+ *  preview under that limit (a museagent-worker.service was shown
+ *  as "binary, no inline preview"). So preview decides by CONTENT:
+ *  valid UTF-8 without NUL/control bytes renders as text (and is
+ *  editable); anything else renders as a hex dump (reviewable, not
+ *  editable — the client keys that off category "binary"). */
+function fmLooksBinary(buf: Buffer): boolean {
+  let controls = 0;
+  for (const byte of buf) {
+    if (byte === 0) return true;
+    // Allowed controls: tab, LF, VT, FF, CR, ESC (ANSI-colored logs).
+    if (
+      byte < 0x20 &&
+      byte !== 0x09 &&
+      byte !== 0x0a &&
+      byte !== 0x0b &&
+      byte !== 0x0c &&
+      byte !== 0x0d &&
+      byte !== 0x1b
+    ) {
+      controls++;
+    } else if (byte === 0x7f) {
+      controls++;
+    }
+  }
+  if (buf.length > 0 && controls / buf.length > 0.01) return true;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Classic 16-bytes-per-line hex dump with ASCII gutter, so a true
+ *  binary under the preview limit is still reviewable inline. */
+function fmHexDump(buf: Buffer): string {
+  const lines: string[] = [];
+  for (let off = 0; off < buf.length; off += 16) {
+    const chunk = buf.subarray(off, off + 16);
+    const hex = [...chunk]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join(" ");
+    const ascii = [...chunk]
+      .map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : "."))
+      .join("");
+    lines.push(
+      `${off.toString(16).padStart(8, "0")}  ${hex.padEnd(47)}  |${ascii}|`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Drop a trailing incomplete UTF-8 sequence (a truncated preview
+ *  can cut a multi-byte character in half; without this the sniff
+ *  would misread a big text file as binary). */
+function fmTrimIncompleteUtf8(buf: Buffer): Buffer {
+  for (let back = 1; back <= 4 && back <= buf.length; back++) {
+    const byte = buf[buf.length - back] ?? 0;
+    if (byte < 0x80) return buf;
+    if ((byte & 0xc0) === 0xc0) {
+      const expected =
+        (byte & 0xe0) === 0xc0 ? 2 : (byte & 0xf0) === 0xe0 ? 3 : 4;
+      return back < expected ? buf.subarray(0, buf.length - back) : buf;
+    }
+  }
+  return buf;
+}
+
+/** Read at most `max` bytes from the head of a file (truncated
+ *  preview of an oversized file without loading it whole). */
+async function fmReadHead(abs: string, max: number): Promise<Buffer> {
+  const handle = await open(abs, "r");
+  try {
+    const buf = Buffer.alloc(max);
+    const { bytesRead } = await handle.read(buf, 0, max, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+function fmErrText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
 
 export const privileged = definePrivilegedContracts({
   runSystemctl: {
@@ -264,6 +500,130 @@ export const privileged = definePrivilegedContracts({
     // The scan itself is seconds; the headroom covers a keeper revival
     // of a down user manager (dbus + user@0 + unit restarts) first.
     timeoutMs: 180000,
+  },
+  fmListDir: {
+    request: z.object({
+      path: z.string().max(1024),
+      showHidden: z.boolean(),
+    }),
+    response: z.object({
+      error: z.string(),
+      path: z.string(),
+      entries: z.array(
+        z.object({
+          name: z.string(),
+          kind: z.enum(["dir", "file"]),
+          size: z.number(),
+          mtimeMs: z.number(),
+          category: z.string(),
+          secret: z.boolean(),
+        }),
+      ),
+    }),
+    capabilities: ["fs.read"],
+    timeoutMs: 20000,
+  },
+  fmStatPath: {
+    request: z.object({ path: z.string().max(1024) }),
+    response: z.object({
+      error: z.string(),
+      kind: z.enum(["dir", "file", "missing"]),
+      name: z.string(),
+      size: z.number(),
+      mtimeMs: z.number(),
+      category: z.string(),
+      secret: z.boolean(),
+    }),
+    capabilities: ["fs.read"],
+    timeoutMs: 15000,
+  },
+  fmReadFile: {
+    request: z.object({
+      path: z.string().max(1024),
+      mode: z.enum(["preview", "download"]),
+    }),
+    response: z.object({
+      error: z.string(),
+      name: z.string(),
+      size: z.number(),
+      mtimeMs: z.number(),
+      category: z.string(),
+      mimeType: z.string(),
+      encoding: z.enum(["text", "base64", "none"]),
+      content: z.string(),
+      tooLarge: z.boolean(),
+      // Preview only: content is the first FM_TEXT_PREVIEW_MAX
+      // bytes of a larger file (client shows a truncation notice,
+      // offers the full download, and disables editing).
+      truncated: z.boolean(),
+      secret: z.boolean(),
+    }),
+    capabilities: ["fs.read"],
+    timeoutMs: 60000,
+  },
+  fmWriteFile: {
+    request: z.object({
+      path: z.string().max(1024),
+      base64: z.string().max(48_000_000),
+      overwrite: z.boolean(),
+    }),
+    response: z.object({ error: z.string(), size: z.number() }),
+    capabilities: ["fs.write"],
+    timeoutMs: 120000,
+  },
+  fmDeleteEntry: {
+    request: z.object({
+      path: z.string().max(1024),
+      recursive: z.boolean(),
+    }),
+    response: z.object({ error: z.string() }),
+    capabilities: ["fs.write"],
+    timeoutMs: 60000,
+  },
+  fmRenameEntry: {
+    request: z.object({
+      path: z.string().max(1024),
+      newName: z.string().min(1).max(255),
+    }),
+    response: z.object({ error: z.string() }),
+    capabilities: ["fs.write"],
+    timeoutMs: 20000,
+  },
+  fmMakeDir: {
+    request: z.object({
+      dirPath: z.string().max(1024),
+      name: z.string().min(1).max(255),
+    }),
+    response: z.object({ error: z.string() }),
+    capabilities: ["fs.write"],
+    timeoutMs: 20000,
+  },
+  fmSha256File: {
+    request: z.object({ path: z.string().max(1024) }),
+    response: z.object({
+      error: z.string(),
+      sha256: z.string(),
+      size: z.number(),
+    }),
+    capabilities: ["fs.read"],
+    timeoutMs: 120000,
+  },
+  fmCreateArchive: {
+    request: z.object({
+      path: z.string().max(1024),
+      format: z.enum(["zip", "tar.gz"]),
+    }),
+    response: z.object({
+      error: z.string(),
+      // Root-relative path + name + byte size of the archive created
+      // next to the target ('' / 0 when error is set).
+      archivePath: z.string(),
+      name: z.string(),
+      size: z.number(),
+    }),
+    capabilities: ["fs.write", "process.exec"],
+    // A large folder can take a while to compress.
+    timeoutMs: 300000,
   },
 });
 
@@ -507,6 +867,362 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
   },
   async scanHost() {
     return scanHostSnapshot();
+  },
+  async fmListDir(args) {
+    const empty = { path: args.path, entries: [] as z.infer<typeof fmEntrySchema>[] };
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error, ...empty };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak.", ...empty };
+    }
+    let dirents: Dirent[];
+    try {
+      dirents = await readdir(r.abs, { withFileTypes: true });
+    } catch (e) {
+      return { error: `Folder tidak bisa dibaca: ${fmErrText(e)}`, ...empty };
+    }
+    const entries: z.infer<typeof fmEntrySchema>[] = [];
+    for (const d of dirents) {
+      if (!args.showHidden && d.name.startsWith(".")) continue;
+      const childAbs = join(r.abs, d.name);
+      let isDir = d.isDirectory();
+      let size = 0;
+      let mtimeMs = 0;
+      try {
+        const st = await stat(childAbs);
+        isDir = st.isDirectory();
+        size = isDir ? 0 : st.size;
+        mtimeMs = st.mtimeMs;
+      } catch {
+        try {
+          const lst = await lstat(childAbs);
+          mtimeMs = lst.mtimeMs;
+        } catch {
+          // Vanished mid-listing — keep the row with zeroed metadata.
+        }
+      }
+      entries.push({
+        name: d.name,
+        kind: isDir ? "dir" : "file",
+        size,
+        mtimeMs,
+        category: fmCategoryOf(d.name, isDir),
+        secret: false,
+      });
+    }
+    entries.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    const norm = relative(FM_ROOT, r.abs).split(sep).join("/");
+    return { error: "", path: norm, entries };
+  },
+
+  async fmStatPath(args) {
+    const missing = {
+      kind: "missing" as const,
+      name: basename(args.path) || "~",
+      size: 0,
+      mtimeMs: 0,
+      category: "file",
+      secret: false,
+    };
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error, ...missing };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak.", ...missing };
+    }
+    try {
+      const st = await stat(r.abs);
+      const isDir = st.isDirectory();
+      return {
+        error: "",
+        kind: isDir ? ("dir" as const) : ("file" as const),
+        name: basename(r.abs) || "~",
+        size: isDir ? 0 : st.size,
+        mtimeMs: st.mtimeMs,
+        category: fmCategoryOf(basename(r.abs), isDir),
+        secret: false,
+      };
+    } catch {
+      return { error: "", ...missing };
+    }
+  },
+
+  async fmReadFile(args) {
+    const blank = {
+      name: basename(args.path),
+      size: 0,
+      mtimeMs: 0,
+      category: "file",
+      mimeType: "application/octet-stream",
+      encoding: "none" as const,
+      content: "",
+      tooLarge: false,
+      truncated: false,
+      secret: false,
+    };
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error, ...blank };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak.", ...blank };
+    }
+    let st;
+    try {
+      st = await stat(r.abs);
+    } catch (e) {
+      return { error: `Berkas tidak bisa dibaca: ${fmErrText(e)}`, ...blank };
+    }
+    if (st.isDirectory()) {
+      return { error: "Itu folder, bukan berkas.", ...blank };
+    }
+    const name = basename(r.abs);
+    const category = fmCategoryOf(name, false);
+    const base = {
+      error: "",
+      ...blank,
+      name,
+      size: st.size,
+      mtimeMs: st.mtimeMs,
+      category,
+      mimeType: fmMimeOf(name),
+    };
+    const textLike = category === "text" || category === "code";
+    const previewableMedia =
+      category === "image" ||
+      category === "video" ||
+      category === "audio" ||
+      category === "pdf";
+    if (args.mode === "preview" && !previewableMedia) {
+      // Preview rule (operator, 2026-12-12): the SIZE limit is the
+      // only gate — every file at or under FM_TEXT_PREVIEW_MAX
+      // (512 KB, the anti-lag limit for numbered/highlighted
+      // rendering on a phone) can be reviewed inline whatever its
+      // type/extension. Content decides the rendering: text-like
+      // bytes come back as text (category normalized to "text"
+      // when the name did not say so, e.g. .service or an unknown
+      // extension — editable in the client); true binary comes
+      // back as a hex dump with category "binary" (reviewable,
+      // not editable). Above the limit the preview is TRUNCATED
+      // at the limit (truncated: true) instead of refused — the
+      // client shows a clear notice, offers the full download,
+      // and disables editing so a save can never overwrite the
+      // whole file with its first 512 KB.
+      const truncated = st.size > FM_TEXT_PREVIEW_MAX;
+      try {
+        const buf = truncated
+          ? fmTrimIncompleteUtf8(
+              await fmReadHead(r.abs, FM_TEXT_PREVIEW_MAX),
+            )
+          : await readFile(r.abs);
+        if (fmLooksBinary(buf)) {
+          return {
+            ...base,
+            category: "binary",
+            encoding: "text" as const,
+            content: fmHexDump(buf),
+            truncated,
+          };
+        }
+        return {
+          ...base,
+          category: textLike ? category : "text",
+          encoding: "text" as const,
+          content: buf.toString("utf8"),
+          truncated,
+        };
+      } catch (e) {
+        return { error: `Berkas tidak bisa dibaca: ${fmErrText(e)}`, ...blank };
+      }
+    }
+    const cap = args.mode === "download" ? FM_DOWNLOAD_MAX : FM_BINARY_MAX;
+    if (st.size > cap) return { ...base, tooLarge: true };
+    try {
+      const buf = await readFile(r.abs);
+      return { ...base, encoding: "base64" as const, content: buf.toString("base64") };
+    } catch (e) {
+      return { error: `Berkas tidak bisa dibaca: ${fmErrText(e)}`, ...blank };
+    }
+  },
+
+  async fmWriteFile(args) {
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error, size: 0 };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak.", size: 0 };
+    }
+    const buf = Buffer.from(args.base64, "base64");
+    if (buf.length > FM_WRITE_MAX) {
+      return { error: `Ukuran melebihi batas tulis ${FM_WRITE_MAX} byte.`, size: 0 };
+    }
+    try {
+      await writeFile(r.abs, buf, { flag: args.overwrite ? "w" : "wx" });
+      return { error: "", size: buf.length };
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === "EEXIST") {
+        return { error: `Berkas "${basename(r.abs)}" sudah ada.`, size: 0 };
+      }
+      return { error: `Gagal menulis berkas: ${fmErrText(e)}`, size: 0 };
+    }
+  },
+
+  async fmDeleteEntry(args) {
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error };
+    if (r.abs === FM_ROOT) return { error: "Root tidak bisa dihapus." };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak." };
+    }
+    try {
+      const st = await stat(r.abs);
+      if (st.isDirectory()) {
+        if (args.recursive) {
+          await rm(r.abs, { recursive: true, force: true });
+        } else {
+          await rmdir(r.abs);
+        }
+      } else {
+        await unlink(r.abs);
+      }
+      return { error: "" };
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === "ENOTEMPTY") {
+        return { error: "Folder tidak kosong — hapus rekursif untuk menghapus beserta isinya." };
+      }
+      return { error: `Gagal menghapus: ${fmErrText(e)}` };
+    }
+  },
+
+  async fmRenameEntry(args) {
+    const newName = args.newName.trim();
+    if (!newName || newName.includes("/") || newName === "." || newName === "..") {
+      return { error: "Nama baru tidak valid." };
+    }
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error };
+    if (r.abs === FM_ROOT) return { error: "Root tidak bisa diganti nama." };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak." };
+    }
+    const dest = join(dirname(r.abs), newName);
+    try {
+      await stat(dest);
+      return { error: `Sudah ada item bernama "${newName}".` };
+    } catch {
+      // Destination free — proceed.
+    }
+    try {
+      await rename(r.abs, dest);
+      return { error: "" };
+    } catch (e) {
+      return { error: `Gagal mengganti nama: ${fmErrText(e)}` };
+    }
+  },
+
+  async fmMakeDir(args) {
+    const name = args.name.trim();
+    if (!name || name.includes("/") || name === "." || name === "..") {
+      return { error: "Nama folder tidak valid." };
+    }
+    const parent = fmResolveRel(args.dirPath);
+    if ("error" in parent) return { error: parent.error };
+    if (!(await fmConfined(parent.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak." };
+    }
+    try {
+      await mkdir(join(parent.abs, name));
+      return { error: "" };
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === "EEXIST") return { error: `Sudah ada item bernama "${name}".` };
+      return { error: `Gagal membuat folder: ${fmErrText(e)}` };
+    }
+  },
+
+  async fmSha256File(args) {
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error, sha256: "", size: 0 };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak.", sha256: "", size: 0 };
+    }
+    let st;
+    try {
+      st = await stat(r.abs);
+    } catch (e) {
+      return { error: `Berkas tidak bisa dibaca: ${fmErrText(e)}`, sha256: "", size: 0 };
+    }
+    if (st.isDirectory()) return { error: "Itu folder, bukan berkas.", sha256: "", size: 0 };
+    if (st.size > FM_HASH_MAX) {
+      return { error: "Berkas terlalu besar untuk di-hash dari sini.", sha256: "", size: st.size };
+    }
+    try {
+      const hash = createHash("sha256");
+      await new Promise<void>((resolvePromise, reject) => {
+        const stream = createReadStream(r.abs);
+        stream.on("data", (chunk) => hash.update(chunk as Buffer));
+        stream.on("end", () => resolvePromise());
+        stream.on("error", reject);
+      });
+      return { error: "", sha256: hash.digest("hex"), size: st.size };
+    } catch (e) {
+      return { error: `Gagal menghitung hash: ${fmErrText(e)}`, sha256: "", size: st.size };
+    }
+  },
+
+  async fmCreateArchive(args) {
+    const blank = { archivePath: "", name: "", size: 0 };
+    const r = fmResolveRel(args.path);
+    if ("error" in r) return { error: r.error, ...blank };
+    if (r.abs === FM_ROOT) return { error: "Root tidak bisa diarsipkan.", ...blank };
+    if (!(await fmConfined(r.abs))) {
+      return { error: "Jalur keluar dari root lewat symlink ditolak.", ...blank };
+    }
+    try {
+      await stat(r.abs);
+    } catch (e) {
+      return { error: `Target tidak bisa dibaca: ${fmErrText(e)}`, ...blank };
+    }
+    const parentAbs = dirname(r.abs);
+    const base = basename(r.abs);
+    const ext = args.format === "zip" ? ".zip" : ".tar.gz";
+    // First free name: <base>.zip, then <base>-2.zip, <base>-3.zip, …
+    let outName = `${base}${ext}`;
+    for (let n = 2; ; n++) {
+      try {
+        await stat(join(parentAbs, outName));
+        outName = `${base}-${n}${ext}`;
+      } catch {
+        break;
+      }
+    }
+    const outAbs = join(parentAbs, outName);
+    try {
+      if (args.format === "zip") {
+        await execFileAsync("zip", ["-r", "-q", outAbs, base], {
+          cwd: parentAbs,
+          timeout: 280000,
+          maxBuffer: 16 * 1024 * 1024,
+        });
+      } else {
+        await execFileAsync("tar", ["-czf", outAbs, "-C", parentAbs, base], {
+          timeout: 280000,
+          maxBuffer: 16 * 1024 * 1024,
+        });
+      }
+    } catch (e) {
+      // Drop a partial archive so a failed run leaves no broken file.
+      await unlink(outAbs).catch(() => undefined);
+      return { error: `Gagal membuat arsip: ${fmErrText(e)}`, ...blank };
+    }
+    try {
+      const st = await stat(outAbs);
+      const rel = relative(FM_ROOT, outAbs).split(sep).join("/");
+      return { error: "", archivePath: rel, name: outName, size: st.size };
+    } catch (e) {
+      return { error: `Arsip dibuat tapi tidak bisa dibaca ulang: ${fmErrText(e)}`, ...blank };
+    }
   },
 });
 

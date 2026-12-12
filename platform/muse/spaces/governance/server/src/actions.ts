@@ -88,6 +88,17 @@
 // at all, which is what left the panel's Refresh sitting on
 // "Memindai…" forever.
 
+// FILE MANAGER tab (2026-12-12): the fm* actions at the end of the
+// Actions map are the standalone File Manager space moved into this
+// panel as a tab — a thin typed layer over the fm* privileged bridges
+// against the real host filesystem rooted at /home/hatch. Paths are
+// root-relative throughout: "" is the root itself, "workspace/notes.md"
+// is /home/hatch/workspace/notes.md. File contents are never stored in
+// the artifact DB — the filesystem is the state; refreshData/scan
+// never touches files, and fm* writes never touch the snapshot tables.
+// The one DB-owned FM state is fm_bookmarks (operator-saved paths,
+// 2026-12-12): rows hold only a path + kind, never file content.
+
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { privileged } from "@space/privileged";
 import { asc, eq, inArray, sql } from "drizzle-orm";
@@ -1061,6 +1072,34 @@ async function runDirectScan(
   };
 }
 
+// ---------- File Manager (fm*) action schemas ----------
+
+const fmPathArg = z.string().max(1024);
+
+const fmEntrySchema = z.object({
+  name: z.string(),
+  kind: z.enum(["dir", "file"]),
+  size: z.number(),
+  mtimeMs: z.number(),
+  category: z.string(),
+  secret: z.boolean(),
+});
+
+const fmReadFileResponse = z.object({
+  name: z.string(),
+  size: z.number(),
+  mtimeMs: z.number(),
+  category: z.string(),
+  mimeType: z.string(),
+  encoding: z.enum(["text", "base64", "none"]),
+  content: z.string(),
+  tooLarge: z.boolean(),
+  truncated: z.boolean(),
+  secret: z.boolean(),
+});
+
+const fmOkResponse = z.object({ ok: z.literal(true) });
+
 export const Actions = {
   getState: defineAction({
     description:
@@ -1579,6 +1618,323 @@ export const Actions = {
     async handler(ctx, args) {
       await applyScan(ctx, args);
       return { saved: true as const };
+    },
+  }),
+
+  fmListDir: defineAction({
+    description:
+      "File Manager tab: lists one directory of the VM home (/home/hatch) — names, kinds, sizes, mtimes, preview categories. Path is root-relative; empty string is the root.",
+    request: z.object({
+      path: fmPathArg,
+      showHidden: z.boolean().default(false),
+    }),
+    response: z.object({
+      path: z.string(),
+      entries: z.array(fmEntrySchema),
+    }),
+    privileged: [privileged.fmListDir],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmListDir, {
+        path: args.path,
+        showHidden: args.showHidden,
+      });
+      if (res.error) throw new Error(res.error);
+      return { path: res.path, entries: res.entries };
+    },
+  }),
+
+  fmStatPath: defineAction({
+    description:
+      "File Manager tab: resolves a root-relative path to dir/file/missing with metadata — used by the go-to-path bar to decide whether to navigate or preview.",
+    request: z.object({ path: fmPathArg }),
+    response: z.object({
+      kind: z.enum(["dir", "file", "missing"]),
+      name: z.string(),
+      size: z.number(),
+      mtimeMs: z.number(),
+      category: z.string(),
+      secret: z.boolean(),
+    }),
+    privileged: [privileged.fmStatPath],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmStatPath, {
+        path: args.path,
+      });
+      if (res.error) throw new Error(res.error);
+      return {
+        kind: res.kind,
+        name: res.name,
+        size: res.size,
+        mtimeMs: res.mtimeMs,
+        category: res.category,
+        secret: res.secret,
+      };
+    },
+  }),
+
+  fmPreviewFile: defineAction({
+    description:
+      "File Manager tab: reads a file for inline preview. Size is the only gate: every non-media file at or under the 512 KB preview limit is reviewable whatever its extension — content-sniffed text returns as editable text, true binary as a hex dump (category 'binary'); above 512 KB the preview is truncated at the limit (truncated: true, editing disabled client-side, full file via download); images/audio/video/PDF return base64 (20 MB cap, tooLarge above it).",
+    request: z.object({ path: fmPathArg.min(1) }),
+    response: fmReadFileResponse,
+    privileged: [privileged.fmReadFile],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmReadFile, {
+        path: args.path,
+        mode: "preview" as const,
+      });
+      if (res.error) throw new Error(res.error);
+      return {
+        name: res.name,
+        size: res.size,
+        mtimeMs: res.mtimeMs,
+        category: res.category,
+        mimeType: res.mimeType,
+        encoding: res.encoding,
+        content: res.content,
+        tooLarge: res.tooLarge,
+        truncated: res.truncated,
+        secret: res.secret,
+      };
+    },
+  }),
+
+  fmDownloadFile: defineAction({
+    description:
+      "File Manager tab: reads a whole file as base64 (up to 32 MB) so the client can save it as a download.",
+    request: z.object({ path: fmPathArg.min(1) }),
+    response: fmReadFileResponse,
+    privileged: [privileged.fmReadFile],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmReadFile, {
+        path: args.path,
+        mode: "download" as const,
+      });
+      if (res.error) throw new Error(res.error);
+      if (res.tooLarge) {
+        throw new Error(
+          "Berkas terlalu besar untuk diunduh lewat Space (maks 32 MB).",
+        );
+      }
+      return {
+        name: res.name,
+        size: res.size,
+        mtimeMs: res.mtimeMs,
+        category: res.category,
+        mimeType: res.mimeType,
+        encoding: res.encoding,
+        content: res.content,
+        tooLarge: res.tooLarge,
+        truncated: res.truncated,
+        secret: res.secret,
+      };
+    },
+  }),
+
+  fmUploadFile: defineAction({
+    description:
+      "File Manager tab: writes an uploaded file (base64 body) into a directory. Fails when the name already exists unless overwrite is set. Also used to save edited text files.",
+    request: z.object({
+      path: fmPathArg.min(1),
+      base64: z.string().max(48_000_000),
+      overwrite: z.boolean().default(false),
+    }),
+    response: z.object({ ok: z.literal(true), size: z.number() }),
+    privileged: [privileged.fmWriteFile],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmWriteFile, {
+        path: args.path,
+        base64: args.base64,
+        overwrite: args.overwrite,
+      });
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return { ok: true as const, size: res.size };
+    },
+  }),
+
+  fmDeleteEntry: defineAction({
+    description:
+      "File Manager tab: deletes one file, or one folder (recursive must be set to delete a non-empty folder with its contents). Root and protected items are refused.",
+    request: z.object({
+      path: fmPathArg.min(1),
+      recursive: z.boolean().default(false),
+    }),
+    response: fmOkResponse,
+    privileged: [privileged.fmDeleteEntry],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmDeleteEntry, {
+        path: args.path,
+        recursive: args.recursive,
+      });
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  fmRenameEntry: defineAction({
+    description:
+      "File Manager tab: renames one file or folder in place (new name only, no path separators). Refuses when the target name already exists.",
+    request: z.object({
+      path: fmPathArg.min(1),
+      newName: z.string().min(1).max(255),
+    }),
+    response: fmOkResponse,
+    privileged: [privileged.fmRenameEntry],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmRenameEntry, {
+        path: args.path,
+        newName: args.newName,
+      });
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  fmMakeDir: defineAction({
+    description: "File Manager tab: creates one new folder inside the given root-relative directory.",
+    request: z.object({
+      dirPath: fmPathArg,
+      name: z.string().min(1).max(255),
+    }),
+    response: fmOkResponse,
+    privileged: [privileged.fmMakeDir],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmMakeDir, {
+        dirPath: args.dirPath,
+        name: args.name,
+      });
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  fmSha256File: defineAction({
+    description:
+      "File Manager tab: computes the streaming SHA-256 of one file (up to 256 MB).",
+    request: z.object({ path: fmPathArg.min(1) }),
+    response: z.object({ sha256: z.string(), size: z.number() }),
+    privileged: [privileged.fmSha256File],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmSha256File, {
+        path: args.path,
+      });
+      if (res.error) throw new Error(res.error);
+      return { sha256: res.sha256, size: res.size };
+    },
+  }),
+
+  fmListBookmarks: defineAction({
+    description:
+      "File Manager tab: lists the operator's saved bookmarks (full root-relative paths under /home/hatch) in the order they were added. A bookmark whose kind is 'dir' navigates; 'file' opens the preview directly.",
+    request: z.object({}),
+    response: z.object({
+      bookmarks: z.array(
+        z.object({
+          id: z.number(),
+          path: z.string(),
+          kind: z.enum(["dir", "file"]),
+        }),
+      ),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.fmBookmarks)
+        .orderBy(asc(schema.fmBookmarks.id));
+      return {
+        bookmarks: rows.map((r) => ({
+          id: r.id,
+          path: r.path,
+          kind: r.kind,
+        })),
+      };
+    },
+  }),
+
+  fmAddBookmark: defineAction({
+    description:
+      "File Manager tab: bookmarks one full root-relative path ('' = the /home/hatch root itself). The path is stat'ed on the host first: a missing target is rejected, and the stored kind (dir/file) comes from that stat. Adding an already-bookmarked path returns the existing row instead of a duplicate.",
+    request: z.object({ path: fmPathArg }),
+    response: z.object({
+      id: z.number(),
+      path: z.string(),
+      kind: z.enum(["dir", "file"]),
+    }),
+    privileged: [privileged.fmStatPath],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmStatPath, {
+        path: args.path,
+      });
+      if (res.error) throw new Error(res.error);
+      if (res.kind === "missing") {
+        throw new Error(
+          `Tidak ditemukan: ${args.path ? `~/${args.path}` : "~"} — bookmark tidak disimpan.`,
+        );
+      }
+      const db = ctx.db<typeof schema>();
+      const existing = await db
+        .select()
+        .from(schema.fmBookmarks)
+        .where(eq(schema.fmBookmarks.path, args.path));
+      const kind = res.kind === "dir" ? ("dir" as const) : ("file" as const);
+      const first = existing[0];
+      if (first) return { id: first.id, path: first.path, kind: first.kind };
+      const inserted = await db
+        .insert(schema.fmBookmarks)
+        .values({ path: args.path, kind })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Bookmark gagal disimpan.");
+      ctx.invalidateQueries();
+      return { id: row.id, path: row.path, kind: row.kind };
+    },
+  }),
+
+  fmRemoveBookmark: defineAction({
+    description:
+      "File Manager tab: removes one bookmark by id. The bookmarked file or folder itself is never touched.",
+    request: z.object({ id: z.number().int().positive() }),
+    response: fmOkResponse,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.fmBookmarks)
+        .where(eq(schema.fmBookmarks.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  fmCreateArchive: defineAction({
+    description:
+      "File Manager tab: creates a zip or tar.gz archive of one file or folder, written next to the target inside /home/hatch (first free name: <name>.zip, <name>-2.zip, …). Returns the archive's root-relative path so the client can download it or jump to it in the listing.",
+    request: z.object({
+      path: fmPathArg.min(1),
+      format: z.enum(["zip", "tar.gz"]),
+    }),
+    response: z.object({
+      archivePath: z.string(),
+      name: z.string(),
+      size: z.number(),
+    }),
+    privileged: [privileged.fmCreateArchive],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmCreateArchive, {
+        path: args.path,
+        format: args.format,
+      });
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return {
+        archivePath: res.archivePath,
+        name: res.name,
+        size: res.size,
+      };
     },
   }),
 } satisfies ActionsModule;

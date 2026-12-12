@@ -130,3 +130,18 @@ export const meta = sqliteTable("meta", {
   key: text("key").primaryKey(),
   value: text("value").notNull().default(""),
 });
+
+// File Manager bookmarks: operator-saved full paths (root-relative to
+// /home/hatch, '' = the root itself). kind is captured at save time
+// (dir → clicking navigates, file → clicking opens the preview); the
+// click still re-stats the path, so a moved/deleted target degrades to
+// a "not found" notice instead of a broken jump. Owned by the panel —
+// refresh/scans never touch this table.
+export const fmBookmarks = sqliteTable("fm_bookmarks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  path: text("path").notNull().default(""),
+  kind: text("kind", { enum: ["dir", "file"] }).notNull().default("dir"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

@@ -1,4 +1,5 @@
 {
+  "description": "A governance panel for this Muse VM that scans and shows the box's own services, hooks, ports, skills, MCP servers and cron jobs, plus an approvals kanban board and a File Manager tab for browsing and managing files under /home/hatch (preview, edit, upload, download, rename, delete).",
   "entry": "client/dist/index.html",
   "name": "Governance",
   "platformVersion": 33,

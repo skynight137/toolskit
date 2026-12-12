@@ -451,7 +451,7 @@ jobs:
       # restores its isolated root and setup's own present-checks +
       # doctor verification decide the verdict.
       - name: Restore isolated install root (cache)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ws-${{ matrix.tool }}
           key: toolsetup-v1-${{ matrix.os }}-${{ matrix.tool }}-${{ hashFiles('tools/**', 'platform/**', 'install.sh') }}
@@ -489,7 +489,7 @@ jobs:
           python-version: '3.12'
 
       - name: Restore isolated install root (cache)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/muse-${{ matrix.tool }}
           key: musesetup-v1-${{ matrix.tool }}-${{ hashFiles('tools/**', 'platform/**', 'install.sh') }}

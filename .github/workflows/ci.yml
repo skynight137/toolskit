@@ -53,6 +53,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: every job only reads the repo (checkout + cache).
+# Fixes the CodeQL actions/missing-workflow-permissions warnings.
+permissions:
+  contents: read
+
 jobs:
   changes:
     name: Change scope
@@ -60,6 +65,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.scope.outputs.matrix }}
+      muse_matrix: ${{ steps.scope.outputs.muse_matrix }}
       shared: ${{ steps.scope.outputs.shared }}
     steps:
       - uses: actions/checkout@v4
@@ -70,21 +76,16 @@ jobs:
           filters: |
             shared:
               - 'install.sh'
-              - 'platform/_common/core.sh'
+              # ALL of _common, versions.sh included: a pin-only PR must
+              # select the full matrix, not zero lanes.
+              - 'platform/_common/**'
               - 'platform/*/common.sh'
-              - 'platform/_common/rc.sh'
-              - 'platform/_common/cli.sh'
-              - 'platform/_common/root.sh'
-              - 'platform/_common/cleanup.sh'
-              - 'platform/_common/doctor.sh'
-              - 'platform/_common/fix.sh'
-              - 'platform/_common/ui_menu.sh'
-              - 'platform/_common/bin.sh'
               - 'platform/*/profile-*.sh'
-              - 'platform/_common/connect-tailnet.sh'
               - 'platform/repl/connect-tailnet-repl.sh'
               - 'tools/hermes_chromium.sh'
               - 'tests/tool-setup.sh'
+              - 'tests/tool-setup-muse.sh'
+              - 'tests/all-doctor-contract.sh'
             ci:
               - '.github/workflows/ci.yml'
             dotreplit:
@@ -116,6 +117,23 @@ jobs:
               - 'tools/java.sh'
             java:
               - 'tools/java.sh'
+            sevenzip:
+              - 'tools/7z.sh'
+            podman:
+              - 'tools/podman.sh'
+              - 'tools/podman-keeper.sh'
+              - 'platform/muse/hooks/**'
+            tour:
+              - 'tools/tour-venv.sh'
+              - 'scripts/tour.sh'
+              - 'scripts/tour.py'
+            agentlink:
+              - 'tools/agent-link.sh'
+              - 'tools/agent-link/**'
+            fmjs:
+              - 'tools/file-manager.js'
+            governance:
+              - 'platform/muse/spaces/governance/**'
 
       # The lane list lives here exactly once; tool-setups consumes it as
       # a dynamic matrix. Lane -> file mapping follows the setup tree:
@@ -205,6 +223,35 @@ jobs:
             MATRIX='{"include":[]}'
           fi
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          # Muse-only lanes (no repl flag): 7z, podman, tour-venv,
+          # agent-link. Full runs take all four; PRs take the changed.
+          muse_all_lanes() {
+            lane sevenzip --7z "7z:" ubuntu-latest
+            lane podman --podman "podman:" ubuntu-latest
+            lane tour --tour-venv "tour venv:" ubuntu-latest
+            lane agentlink --agent-link "agent-link:" ubuntu-latest
+          }
+          muse_sel_lanes() {
+            if [ "${{ steps.filter.outputs.sevenzip }}" = "true" ]; then
+              lane sevenzip --7z "7z:" ubuntu-latest
+            fi
+            if [ "${{ steps.filter.outputs.podman }}" = "true" ]; then
+              lane podman --podman "podman:" ubuntu-latest
+            fi
+            if [ "${{ steps.filter.outputs.tour }}" = "true" ]; then
+              lane tour --tour-venv "tour venv:" ubuntu-latest
+            fi
+            if [ "${{ steps.filter.outputs.agentlink }}" = "true" ]; then
+              lane agentlink --agent-link "agent-link:" ubuntu-latest
+            fi
+          }
+          if [ "$FULL" = "true" ]; then MINC=$(muse_all_lanes); else MINC=$(muse_sel_lanes); fi
+          if [ -n "$MINC" ]; then
+            MMATRIX=$(printf '%s\n' "$MINC" | jq -s -c '{include: .}')
+          else
+            MMATRIX='{"include":[]}'
+          fi
+          echo "muse_matrix=$MMATRIX" >> "$GITHUB_OUTPUT"
           SHARED=false
           if [ "$FULL" = "true" ]; then SHARED=true; fi
           if [ "${{ steps.filter.outputs.dotreplit }}" = "true" ]; then SHARED=true; fi
@@ -239,15 +286,53 @@ jobs:
             < <(find scripts tools platform tests -name '*.sh' -type f)
           exit $fail
 
-      - name: Node syntax (mcp server)
+      - name: Node syntax (mcp server, file-manager, governance build)
         shell: bash
-        run: node --check platform/repl/mcp-server.mjs
+        run: |
+          node --check platform/repl/mcp-server.mjs
+          node --check tools/file-manager.js
+          node --check platform/muse/spaces/governance/client/build.mjs
 
       - name: Python compile (cache outside the tree)
         shell: bash
         env:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
-        run: python3 -m py_compile scripts/*.py platform/repl/*.py
+        run: |
+          python3 -m py_compile scripts/*.py platform/repl/*.py \
+            platform/muse/spaces/governance/scan_governance.py \
+            tools/agent-link/*.py tests/mcp_stdio_test.py
+
+      # Error-level gate only: the warning backlog (mostly SC2034
+      # unused-var false positives across sourced lanes) is tracked
+      # separately; errors must never land.
+      - name: ShellCheck (error level, ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+          shellcheck --version | head -2
+          git ls-files '*.sh' | xargs shellcheck -S error
+
+      - name: All/doctor contract (ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: bash tests/all-doctor-contract.sh
+
+      - name: JSON payloads parse (hooks, governance space)
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import glob, json, sys
+          bad = 0
+          for f in glob.glob('platform/muse/hooks/**/*.json', recursive=True) + \
+                   ['platform/muse/spaces/governance/space.json',
+                    'platform/muse/spaces/governance/package.json']:
+              try:
+                  json.load(open(f))
+              except Exception as e:
+                  print(f'JSON FAIL {f}: {e}'); bad = 1
+          sys.exit(bad)
+          PYEOF
 
       # Beacon backlog regression lived here until 7e95f3c retired beacon
       # (tests/tsbeacon-backlog.sh deleted; reporting moved into the
@@ -375,3 +460,43 @@ jobs:
         env:
           SETUP_ROOT: ${{ runner.temp }}/ws-${{ matrix.tool }}
         run: bash tests/tool-setup.sh "${{ matrix.flag }}" "${{ matrix.label }}"
+
+  # Muse-only lanes through tests/tool-setup-muse.sh (scratch HOME/XDG).
+  # Governance has no install lane to test here: its template depends on
+  # the machine-local @hatch/space-sdk file: tarball, so CI covers it at
+  # payload level (node/python/JSON checks above) until the SDK is
+  # publishable; full typecheck runs on the muse VM at install time.
+  muse-tool-setups:
+    name: Muse tool setup (${{ matrix.tool }})
+    needs: changes
+    if: needs.changes.outputs.muse_matrix != '{"include":[]}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.muse_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore isolated install root (cache)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/muse-${{ matrix.tool }}
+          key: musesetup-v1-${{ matrix.tool }}-${{ hashFiles('tools/**', 'platform/**', 'install.sh') }}
+
+      - name: Install ${{ matrix.tool }} into a scratch HOME and verify
+        env:
+          MUSE_ROOT: ${{ runner.temp }}/muse-${{ matrix.tool }}
+        run: |
+          mkdir -p "$MUSE_ROOT"
+          bash tests/tool-setup-muse.sh "${{ matrix.flag }}" "${{ matrix.label }}"

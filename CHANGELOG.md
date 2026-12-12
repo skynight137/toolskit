@@ -10,7 +10,18 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — `--all` + doctor truth (gap-audit batch 1): muse
+- `(this commit)` — CI/security (gap-audit batch 2): workflow gets
+  least-privilege `permissions: contents: read` (clears the 5 CodeQL
+  missing-workflow-permissions warnings); paths-filter `shared` now
+  covers all of `platform/_common/**` including `versions.sh`, so a
+  pin-only PR selects the full matrix instead of zero lanes; new
+  filter groups + muse-only CI lanes for 7z, podman, tour-venv, and
+  agent-link via `tests/tool-setup-muse.sh`; payload checks gain
+  ShellCheck (error level), the all/doctor contract test, node/python
+  syntax for file-manager/Governance/agent-link payloads, and JSON
+  parse checks; `.github/dependabot.yml` added (github-actions +
+  Governance npm, SDK file: dep ignored).
+- `5cfed36` — `--all` + doctor truth (gap-audit batch 1): muse
   `--all` now includes uv, podman, and agent-link; repl `--all` now
   includes java, moli, and tor; `--aria2`/`--aria2c` and
   `--qbt`/`--qbittorrent` aliases work on every profile. Doctor

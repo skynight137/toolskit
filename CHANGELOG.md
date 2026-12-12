@@ -10,7 +10,10 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — CodeQL critical/high fixes (first default-setup scan):
+- `(this commit)` — Governance template zod 4.4.3 → 4.6.6 (+ `overrides`
+  forcing the transitive `@hatch/space-sdk` copy), closing Dependabot
+  GHSA-mrhx-c7xc-m3w5 (high) on the template manifest.
+- `162f91c` — CodeQL critical/high fixes (first default-setup scan):
   repl mcp-server 0.2.1 — glob matching is now a token DP matcher, no
   RegExp built from caller input (`js/regex-injection`), pattern length
   capped; the intentional `bash -c` exec sink carries a justified

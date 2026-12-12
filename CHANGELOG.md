@@ -10,7 +10,12 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-12
 
-- `(this commit)` — agent-link 1.0.2: bespoke agent-to-agent prompt
+- `(this commit)` — agent-link 1.0.3: client `ask` auto-polls
+  `GET /jobs/<id>` when the SSE stream ends without a result (peer
+  server restart mid-job killed the stream in the muse-zoro sync;
+  the job survives server-side). Proven by restarting the unit
+  mid-ask: stream dropped, polling delivered the result, exit 0.
+- `073a4ee` — agent-link 1.0.2: bespoke agent-to-agent prompt
   server in the toolskit (`tools/agent-link.sh` +
   `tools/agent-link/`), `--agent-link` flag on the muse profile.
   `POST /prompt` + SSE, bearer token per VM, loopback :8330 reachable

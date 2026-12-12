@@ -52,7 +52,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 DEFAULT_PORT = 8330
 
 
@@ -403,6 +403,44 @@ def _post_sse(url: str, token: str, payload: dict, timeout: float):
         sock.close()
 
 
+def _get_job(peer_url: str, token: str, job_id: str, timeout: float) -> dict | None:
+    """GET /jobs/<id> once; None when unreachable or not found."""
+    from urllib.parse import urlparse
+    parsed = urlparse(peer_url)
+    host = parsed.hostname or ""
+    port = parsed.port or 80
+    request = (
+        f"GET /jobs/{job_id} HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        f"Authorization: Bearer {token}\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode()
+    try:
+        sock = _connect(host, port, timeout=min(timeout, 15))
+    except OSError:
+        return None
+    try:
+        sock.settimeout(min(timeout, 15))
+        sock.sendall(request)
+        stream = sock.makefile("rb")
+        status = stream.readline().decode(errors="replace")
+        if " 200 " not in status:
+            return None
+        length = None
+        while True:
+            line = stream.readline()
+            if line in (b"\r\n", b"\n", b""):
+                break
+            if line.lower().startswith(b"content-length:"):
+                length = int(line.split(b":", 1)[1])
+        body = stream.read(length) if length else stream.read()
+        return json.loads(body)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+    finally:
+        sock.close()
+
+
 def cmd_ask(args) -> int:
     peers = load_peers()
     peer = peers.get(args.peer)
@@ -411,13 +449,16 @@ def cmd_ask(args) -> int:
         print(f"agent-link: unknown peer '{args.peer}'; configured: {known}", file=sys.stderr)
         return 2
     prompt = " ".join(args.prompt)
+    job_id = None
+    deadline = time.time() + args.timeout
     try:
         for event, data in _post_sse(
                 peer["url"].rstrip("/") + "/prompt", peer["token"],
                 {"prompt": prompt, "from": agent_name(), "timeout": args.timeout},
                 args.timeout):
             if event == "accepted":
-                print(f"[accepted by {data.get('agent')} job {data.get('id')}]",
+                job_id = data.get("id")
+                print(f"[accepted by {data.get('agent')} job {job_id}]",
                       file=sys.stderr)
             elif event == "result":
                 print(data.get("result") or "")
@@ -426,9 +467,25 @@ def cmd_ask(args) -> int:
                 print(f"agent-link: {data.get('error')}", file=sys.stderr)
                 return 3
     except OSError as exc:
-        print(f"agent-link: cannot reach {args.peer}: {exc}", file=sys.stderr)
+        if job_id is None:
+            print(f"agent-link: cannot reach {args.peer}: {exc}", file=sys.stderr)
+            return 3
+        print(f"[stream dropped ({exc}); polling job {job_id}]", file=sys.stderr)
+    if job_id is None:
+        print("agent-link: stream ended without a result", file=sys.stderr)
         return 3
-    print("agent-link: stream ended without a result", file=sys.stderr)
+    # Stream ended without a result (e.g. peer server restarted mid-job).
+    # The job survives server-side; poll it until done or deadline.
+    print(f"[stream ended; polling job {job_id}]", file=sys.stderr)
+    while time.time() < deadline:
+        job = _get_job(peer["url"], peer["token"], job_id,
+                       max(1.0, deadline - time.time()))
+        if job is not None and job.get("status") != "pending":
+            print(job.get("result") or "")
+            return 0 if job.get("status") == "done" else 1
+        time.sleep(5)
+    print(f"agent-link: no result within {args.timeout:.0f}s; job {job_id} stays pending",
+          file=sys.stderr)
     return 3
 
 

@@ -237,6 +237,34 @@ const approvalOut = z.object({
   daysIdle: z.number(),
 });
 
+// One enable/disable request to the agent (HOOKS ACTION column only —
+// CRON has no action: cron mutation from a Space agent task is not
+// supported, the runtime refuses it with "execution has no durable
+// presentation chat owner" even with the Main chat_id sent explicitly
+// in delivery, proven 2026-12-14; removed on the operator's word the
+// same night, hooks being the one toggle that works. A legacy
+// kind:"cron" row in meta no longer parses, so it reads as none and
+// never gates a hook request),
+// stored as JSON in meta.agent_action. pending = agent task woken, tool
+// result not saved back yet; done/failed = what the agent reported.
+// taskId is the spawnTask handle: without it a task that dies, is
+// refused, or ends without calling saveAgentToggleResult is invisible
+// — the panel sat on "agent sedang menjalankannya" with no trace
+// (2026-12-14, disable agentpeerchat-inbox never executed and nothing
+// anywhere said why). taskStatus is the last lifecycle state read
+// from ctx.agent.status (queued/running/…), shown in the banner.
+const agentActionOut = z.object({
+  kind: z.enum(["hook"]),
+  targetId: z.string(),
+  enabled: z.boolean(),
+  status: z.enum(["pending", "done", "failed"]),
+  message: z.string(),
+  at: z.string(),
+  taskId: z.string().nullable().default(null),
+  taskStatus: z.string().nullable().default(null),
+});
+type AgentAction = z.infer<typeof agentActionOut>;
+
 const stateResponse = z.object({
   approvals: z.array(approvalOut),
   services: z.array(
@@ -259,6 +287,15 @@ const stateResponse = z.object({
       pollIntervalSecs: z.number().nullable(),
       scriptPath: z.string(),
       delivery: z.string(),
+      scriptTimeoutSecs: z.number().nullable(),
+      createdAtMs: z.number().nullable(),
+      updatedAtMs: z.number().nullable(),
+      logPath: z.string(),
+      statePath: z.string(),
+      lastOutcome: z.string(),
+      lastReason: z.string(),
+      lastRunAtMs: z.number().nullable(),
+      lastDurationMs: z.number().nullable(),
     }),
   ),
   ports: z.array(
@@ -304,6 +341,24 @@ const stateResponse = z.object({
       scheduleKind: z.string(),
       owner: z.string(),
       executionKind: z.string(),
+      mode: z.string(),
+      isSystem: z.boolean(),
+      isHeartbeat: z.boolean(),
+      safetyStopped: z.boolean(),
+      definitionPath: z.string(),
+      timezone: z.string(),
+      timeoutSecs: z.number().nullable(),
+      retryMax: z.number().nullable(),
+      retryOnFailure: z.boolean().nullable(),
+      lastStatus: z.string(),
+      lastRunAtUtc: z.number().nullable(),
+      lastSuccessAtUtc: z.number().nullable(),
+      nextRunAtUtc: z.number().nullable(),
+      consecutiveFailures: z.number().nullable(),
+      queuedRuns: z.number().nullable(),
+      runningRuns: z.number().nullable(),
+      blocked: z.string(),
+      lastError: z.string(),
     }),
   ),
   // VM trash, read live from ~/.local/share/Trash/hatch on every load
@@ -321,6 +376,13 @@ const stateResponse = z.object({
   // Non-null when the trash root could not be read (trash is [] then).
   trashError: z.string().nullable(),
   refreshedAt: z.string().nullable(),
+  // When CRON/HOOKS were last saved from the agent tools cron.list /
+  // hooks.list (refresh agent task or HEARTBEAT); null = never yet.
+  agentRefreshedAt: z.string().nullable(),
+  // Latest HOOKS enable/disable request and its outcome; null =
+  // none yet. A pending request older than 15 minutes is reported
+  // failed (the agent task never saved a result).
+  agentAction: agentActionOut.nullable(),
   scanError: z.string().nullable(),
   // Live scan bookkeeping: refreshData stamps scan_status/scan_started_at
   // in meta when the direct scan starts and applyScan flips the status
@@ -584,6 +646,15 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
       pollIntervalSecs: r.pollIntervalSecs,
       scriptPath: r.scriptPath,
       delivery: r.delivery,
+      scriptTimeoutSecs: r.scriptTimeoutSecs,
+      createdAtMs: r.createdAtMs,
+      updatedAtMs: r.updatedAtMs,
+      logPath: r.logPath,
+      statePath: r.statePath,
+      lastOutcome: r.lastOutcome,
+      lastReason: r.lastReason,
+      lastRunAtMs: r.lastRunAtMs,
+      lastDurationMs: r.lastDurationMs,
     })),
     ports: [...prts]
       .sort((a, b) => {
@@ -639,10 +710,33 @@ async function loadState(ctx: Ctx): Promise<z.infer<typeof stateResponse>> {
       scheduleKind: r.scheduleKind,
       owner: r.owner,
       executionKind: r.executionKind,
+      mode: r.mode,
+      // Legacy rows (before full detail) marked system only via owner.
+      isSystem: r.isSystem === 1 || r.owner === "system",
+      // Legacy rows carried mode in executionKind.
+      isHeartbeat:
+        r.isHeartbeat === 1 || r.mode === "heartbeat" || r.executionKind === "heartbeat",
+      safetyStopped: r.safetyStopped === 1,
+      definitionPath: r.definitionPath,
+      timezone: r.timezone,
+      timeoutSecs: r.timeoutSecs,
+      retryMax: r.retryMax,
+      retryOnFailure: r.retryOnFailure === null ? null : r.retryOnFailure === 1,
+      lastStatus: r.lastStatus,
+      lastRunAtUtc: r.lastRunAtUtc,
+      lastSuccessAtUtc: r.lastSuccessAtUtc,
+      nextRunAtUtc: r.nextRunAtUtc,
+      consecutiveFailures: r.consecutiveFailures,
+      queuedRuns: r.queuedRuns,
+      runningRuns: r.runningRuns,
+      blocked: r.blocked,
+      lastError: r.lastError,
     })),
     trash,
     trashError,
     refreshedAt: metaMap.get("refreshed_at") || null,
+    agentRefreshedAt: metaMap.get("agent_refreshed_at") || null,
+    agentAction: await resolveAgentAction(ctx, metaMap.get("agent_action")),
     scanError: metaMap.get("scan_error") || null,
     scan: scanStateFromMeta(metaMap),
     systemConnectorCount: sysCount ? Number(sysCount) || null : null,
@@ -779,7 +873,8 @@ const scanPayload = z.object({
         delivery: z.string().max(200).default(""),
       }),
     )
-    .max(200),
+    .max(200)
+    .optional(),
   ports: z
     .array(
       z.object({
@@ -828,7 +923,8 @@ const scanPayload = z.object({
         executionKind: z.string().max(50).default(""),
       }),
     )
-    .max(500),
+    .max(500)
+    .optional(),
   systemConnectorCount: z.number().int().min(0).nullable().default(null),
   scanError: z.string().max(2000).nullable().default(null),
 });
@@ -864,10 +960,13 @@ async function applyScan(ctx: Ctx, args: ScanPayload): Promise<void> {
   const cronScanFailed = (args.scanError ?? "")
     .split(";")
     .some((part) => part.trim().startsWith("crons:"));
-  const replaceCrons = !cronScanFailed;
+  // The host scan carries no hooks/crons at all (agent tools own those
+  // lists): undefined leaves the stored rows untouched.
+  const replaceCrons = args.crons !== undefined && !cronScanFailed;
+  const replaceHooks = args.hooks !== undefined;
   const statements: BatchItem<"sqlite">[] = [
     db.delete(schema.services),
-    db.delete(schema.hooks),
+    ...(replaceHooks ? [db.delete(schema.hooks)] : []),
     db.delete(schema.ports),
     db.delete(schema.skills),
     db.delete(schema.mcpServers),
@@ -892,7 +991,7 @@ async function applyScan(ctx: Ctx, args: ScanPayload): Promise<void> {
       ),
     );
   }
-  if (args.hooks.length > 0) {
+  if (args.hooks && args.hooks.length > 0) {
     statements.push(
       db.insert(schema.hooks).values(
         args.hooks.map((h) => ({
@@ -949,7 +1048,7 @@ async function applyScan(ctx: Ctx, args: ScanPayload): Promise<void> {
       ),
     );
   }
-  if (replaceCrons && args.crons.length > 0) {
+  if (replaceCrons && args.crons && args.crons.length > 0) {
     statements.push(
       db.insert(schema.crons).values(
         args.crons.map((c) => ({
@@ -1041,7 +1140,6 @@ async function runDirectScan(
     const raw = await ctx.executePrivileged(privileged.scanHost, {});
     await applyScan(ctx, {
       services: raw.services,
-      hooks: raw.hooks,
       // ss shows no owning process for some live sockets (e.g.
       // tailscaled's userspace sockets): keep the row with the
       // '(no process)' label — the ports schema requires a non-empty
@@ -1052,7 +1150,6 @@ async function runDirectScan(
       })),
       skills: raw.skills,
       mcpServers: raw.mcpServers,
-      crons: raw.crons,
       systemConnectorCount: raw.systemConnectorCount,
       scanError: raw.scanError,
     });
@@ -1068,9 +1165,226 @@ async function runDirectScan(
   return {
     started: true,
     alreadyRunning: false,
-    message: `Scan selesai dalam ${secs} detik — snapshot baru sudah tersimpan. Pembaruan berkala tetap dijalankan cron terjadwal tiap 30 menit.`,
+    message: `Scan host selesai dalam ${secs} detik — SERVICE, PORT, SKILLS, dan MCP tersimpan dari path yang tercentang.`,
   };
 }
+
+/* ---------------- Agent-tool lists (CRON / HOOKS) ----------------
+ * Operator, 2026-12-14: menus the agent can list with its own tools are
+ * never scanned from hardcoded directories. CRON comes from cron.list
+ * (goal-owned and system schedules included — the old cron.d scan missed
+ * them) and HOOKS from hooks.list. Refresh wakes the agent with an agent
+ * task that calls those tools and saves through saveAgentLists; the
+ * periodic HEARTBEAT agent can call saveAgentLists directly with the
+ * same tool results. */
+
+const agentCronRow = z.object({
+  cronId: z.string().min(1).max(300),
+  title: z.string().max(500).default(""),
+  enabled: z.boolean().default(false),
+  schedule: z.string().max(300).default(""),
+  scheduleKind: z.string().max(50).default(""),
+  owner: z.string().max(200).default(""),
+  executionKind: z.string().max(50).default(""),
+  mode: z.string().max(50).default(""),
+  isSystem: z.boolean().default(false),
+  isHeartbeat: z.boolean().default(false),
+  safetyStopped: z.boolean().default(false),
+  definitionPath: z.string().max(1000).default(""),
+  timezone: z.string().max(100).default(""),
+  timeoutSecs: z.number().int().nullable().default(null),
+  retryMax: z.number().int().nullable().default(null),
+  retryOnFailure: z.boolean().nullable().default(null),
+  lastStatus: z.string().max(100).default(""),
+  lastRunAtUtc: z.number().int().nullable().default(null),
+  lastSuccessAtUtc: z.number().int().nullable().default(null),
+  nextRunAtUtc: z.number().int().nullable().default(null),
+  consecutiveFailures: z.number().int().nullable().default(null),
+  queuedRuns: z.number().int().nullable().default(null),
+  runningRuns: z.number().int().nullable().default(null),
+  blocked: z.string().max(1000).default(""),
+  lastError: z.string().max(2000).default(""),
+});
+const agentHookRow = z.object({
+  hookId: z.string().min(1).max(300),
+  enabled: z.boolean().default(false),
+  pollIntervalSecs: z.number().int().nullable().default(null),
+  scriptPath: z.string().max(1000).default(""),
+  delivery: z.string().max(200).default(""),
+  scriptTimeoutSecs: z.number().int().nullable().default(null),
+  createdAtMs: z.number().int().nullable().default(null),
+  updatedAtMs: z.number().int().nullable().default(null),
+  logPath: z.string().max(1000).default(""),
+  statePath: z.string().max(1000).default(""),
+  lastOutcome: z.string().max(100).default(""),
+  lastReason: z.string().max(1000).default(""),
+  lastRunAtMs: z.number().int().nullable().default(null),
+  lastDurationMs: z.number().int().nullable().default(null),
+});
+type AgentCronRow = z.infer<typeof agentCronRow>;
+type AgentHookRow = z.infer<typeof agentHookRow>;
+
+function cronDbRow(c: AgentCronRow) {
+  return {
+    ...c,
+    enabled: c.enabled ? 1 : 0,
+    isSystem: c.isSystem ? 1 : 0,
+    isHeartbeat: c.isHeartbeat ? 1 : 0,
+    safetyStopped: c.safetyStopped ? 1 : 0,
+    retryOnFailure: c.retryOnFailure === null ? null : c.retryOnFailure ? 1 : 0,
+  };
+}
+function hookDbRow(h: AgentHookRow) {
+  return { ...h, enabled: h.enabled ? 1 : 0 };
+}
+
+// Exact tool→row mapping, shared by the refresh task and the hook
+// enable/disable task so a toggled row is re-read the same way.
+// Body/prompt text and delivery chat ids never enter the panel.
+const CRON_ROW_MAPPING =
+  "cronId=id, title=title atau \"\" bila null, enabled=enabled, schedule=schedule_key, scheduleKind=bagian schedule_key sebelum \"@\", owner=owner bila ada, selain itu \"system\" bila is_system true, selain itu \"\", mode=mode, isSystem=is_system, isHeartbeat=is_heartbeat, safetyStopped=safety_stopped, definitionPath=path. Dari cron.status: timezone=schedule.timezone, lastStatus=last_status atau \"\", lastRunAtUtc=last_run_at_utc, lastSuccessAtUtc=last_success_at_utc, nextRunAtUtc=next_run_at_utc, consecutiveFailures=consecutive_failures, queuedRuns=queued_runs, runningRuns=running_runs, blocked=\"\" bila blocked null, selain itu alasan blocked itu sebagai teks singkat. Dari cron.view: executionKind=execution.kind, timeoutSecs=timeout_secs, retryMax=retry.max_retries, retryOnFailure=retry.on_failure. lastError: hanya bila last_status bukan \"succeeded\" atau consecutive_failures > 0, panggil cron.runs limit=1 dan pakai error_text run itu (\"\" bila null); selain itu \"\". Angka yang tidak dilaporkan tool = null. JANGAN simpan body task atau chat id delivery.";
+const HOOK_ROW_MAPPING =
+  "hookId=id, enabled=enabled, pollIntervalSecs=poll_interval_secs, scriptPath=script_path, delivery=delivery.surface atau \"\". Dari hooks.view: scriptTimeoutSecs=hook.script_timeout_secs, createdAtMs=hook.created_at_ms, updatedAtMs=hook.updated_at_ms, logPath=log_path, statePath=state_path. Dari hooks.logs limit=1, entri terakhir: lastOutcome=outcome, lastReason=reason atau \"\", lastRunAtMs=finished_at_ms, lastDurationMs=duration_ms (tanpa entri: \"\"/null). JANGAN simpan prompt hook atau chat id delivery.";
+
+const AGENT_LISTS_TASK = [
+  "Perbarui daftar CRON dan HOOKS panel Governance dengan detail lengkap dari agent tools — jangan membaca direktori definisi apa pun, dan jangan mengubah jadwal/hook apa pun (baca saja). Panggilan per baris boleh diparalelkan per batch.",
+  `1. Panggil cron.list dengan include_disabled=true. Untuk SETIAP schedule yang dikembalikan (termasuk goal-owned, system, dan heartbeat; jangan menyaring apa pun), panggil cron.status dan cron.view untuk id itu, lalu buat satu baris cron: ${CRON_ROW_MAPPING}`,
+  `2. Panggil hooks.list dengan include_disabled=true. Untuk setiap hook, panggil hooks.view dan hooks.logs limit=1, lalu buat satu baris: ${HOOK_ROW_MAPPING}`,
+  "3. Simpan kedua daftar lengkap itu lewat action yang diminta, persis seperti dikembalikan tools — tanpa menambah, mengurangi, atau menebak baris. Entri invalid dari tools tidak ikut disimpan. Baris yang status/view/logs-nya gagal dibaca tetap disimpan dengan field dasar dari list dan field detail kosong/null.",
+].join("\n");
+
+const AGENT_ACTION_STALE_MS = 15 * 60 * 1000;
+
+/** meta.agent_action JSON → typed action; stale pending reads failed. */
+function parseAgentAction(raw: string | undefined): AgentAction | null {
+  if (!raw) return null;
+  let parsed: AgentAction;
+  try {
+    parsed = agentActionOut.parse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+  if (parsed.status !== "pending") return parsed;
+  const ageMs = Date.now() - new Date(parsed.at).getTime();
+  const label = "Hook";
+  // Pending without a taskId older than a minute: either a legacy row
+  // from before the handle was stored, or spawnTask died mid-flight.
+  // Nothing can confirm it and it must not block the next request for
+  // the full 15 minutes — fail it now so the operator can retry.
+  if (!parsed.taskId && ageMs > 60_000) {
+    return {
+      ...parsed,
+      status: "failed",
+      message: `${label} ${parsed.targetId}: agent task permintaan ini tidak tercatat id-nya (spawn sebelum handle disimpan, atau spawn mati di tengah) — tidak ada bukti ia pernah berjalan. Tekan tombolnya lagi; permintaan baru mencatat dan memantau task-nya.`,
+    };
+  }
+  if (ageMs > AGENT_ACTION_STALE_MS) {
+    return {
+      ...parsed,
+      status: "failed",
+      message: `${label} ${parsed.targetId}: agent tidak menyimpan hasil dalam 15 menit — keadaan sebenarnya belum terkonfirmasi, tekan Refresh untuk membaca ulang dari agent tools.`,
+    };
+  }
+  return parsed;
+}
+
+/**
+ * A pending toggle, checked against the real task lifecycle.
+ * spawnTask only proves the task was ACCEPTED; the old code threw the
+ * handle away, so a task that failed, was refused, or ended without
+ * calling saveAgentToggleResult left the panel claiming "agent sedang
+ * menjalankannya" until the 15-minute stale read, with the reason
+ * nowhere. Now every read of a pending action asks ctx.agent.status:
+ * queued/running is surfaced as-is, a terminal task that never saved
+ * its result becomes failed WITH the runtime's reason, persisted so
+ * the pending gate clears and the banner is stable.
+ */
+async function resolveAgentAction(
+  ctx: Ctx,
+  raw: string | undefined,
+): Promise<AgentAction | null> {
+  const parsed = parseAgentAction(raw);
+  if (!parsed || parsed.status !== "pending" || !parsed.taskId) {
+    // Persist a derived failure (legacy/stale) so it stops gating.
+    if (parsed?.status === "failed" && raw && !raw.includes('"status":"failed"'))
+      await setAgentAction(ctx, parsed);
+    return parsed;
+  }
+  let st: Awaited<ReturnType<Ctx["agent"]["status"]>>;
+  try {
+    st = await ctx.agent.status(parsed.taskId);
+  } catch {
+    return parsed; // status lane down — keep pending, stale read still applies
+  }
+  if (st.status === "queued" || st.status === "running") {
+    return { ...parsed, taskStatus: st.status };
+  }
+  if (st.returnContractStatus === "satisfied") {
+    // The save landed between our meta read and the status call —
+    // re-read instead of overwriting a real done/failed with ours.
+    const db = ctx.db<typeof schema>();
+    const [row] = await db
+      .select()
+      .from(schema.meta)
+      .where(eq(schema.meta.key, "agent_action"));
+    return parseAgentAction(row?.value) ?? parsed;
+  }
+  const label = "Hook";
+  const reason = (
+    st.failureReason ||
+    st.finalResponse ||
+    st.statusMessage ||
+    ""
+  ).slice(0, 600);
+  const failed: AgentAction = {
+    ...parsed,
+    status: "failed",
+    taskStatus: st.status,
+    message:
+      st.status === "not_found"
+        ? `${label} ${parsed.targetId}: agent task ${parsed.taskId} tidak ditemukan lagi di runtime (restart?) dan tidak menyimpan hasil — keadaan belum terkonfirmasi, tekan Refresh lalu coba lagi.`
+        : `${label} ${parsed.targetId}: agent task berakhir ${st.status}${st.returnContractStatus ? ` (hasil: ${st.returnContractStatus})` : ""} tanpa menyimpan hasil toggle${reason ? ` — ${reason}` : ""}. Keadaan sebenarnya belum terkonfirmasi; tekan Refresh untuk membaca ulang dari agent tools.`,
+    at: new Date().toISOString(),
+  };
+  await setAgentAction(ctx, failed);
+  return failed;
+}
+
+async function setAgentAction(ctx: Ctx, action: AgentAction): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const value = JSON.stringify(action);
+  await db
+    .insert(schema.meta)
+    .values({ key: "agent_action", value })
+    .onConflictDoUpdate({ target: schema.meta.key, set: { value } });
+}
+
+/** Wakes the user's agent to refresh CRON/HOOKS from its own tools. */
+async function spawnAgentListsTask(ctx: Ctx): Promise<string> {
+  const res = await ctx.agent.spawnTask(AGENT_LISTS_TASK, {
+    expectsAction: "saveAgentLists",
+    dedupeKey: "governance-agent-lists",
+  });
+  return res.ok
+    ? " CRON dan HOOKS sedang diperbarui agent dari cron.list / hooks.list — tampil begitu agent selesai."
+    : ` Agent task untuk CRON/HOOKS gagal dimulai (${res.error}) — daftar CRON/HOOKS lama tetap tampil.`;
+}
+
+/* ---------------- Scan path checklist schemas ---------------- */
+
+const scanPathRow = <T extends z.ZodType>(origin: T) =>
+  z.object({
+    path: z.string().trim().min(1).max(1024),
+    origin,
+    enabled: z.boolean(),
+  });
+const scanPathsOut = z.object({
+  services: z.array(scanPathRow(z.enum(["user", "system"]))).max(100),
+  skills: z
+    .array(scanPathRow(z.enum(["user", "project", "platform"])))
+    .max(100),
+  mcp: z.array(scanPathRow(z.enum(["user", "platform"]))).max(100),
+});
 
 // ---------- File Manager (fm*) action schemas ----------
 
@@ -1103,7 +1417,7 @@ const fmOkResponse = z.object({ ok: z.literal(true) });
 export const Actions = {
   getState: defineAction({
     description:
-      "Returns the full governance state: approvals plus the latest scanned snapshots of services, hooks, ports, skills, MCP servers and cron jobs (definitions in ~/workspace/cron.d), plus the VM trash entries read live from ~/.local/share/Trash/hatch (trashId, originalPath, deletion/expiry dates, status active/restored/expired). The services list is additionally intersected with the unit files that exist on disk right now (listUnitFiles), so a service whose unit file was deleted never appears, even when the last completed scan still lists it. A trash read failure returns trash=[] with trashError set instead of failing the whole state.",
+      "Returns the full governance state: approvals plus the latest scanned snapshots of services, hooks, ports, skills, MCP servers (host scan of the enabled scan-path checklist) and cron jobs + hooks (saved from the agent tools cron.list / hooks.list; agentRefreshedAt stamps that lane), plus the VM trash entries read live from ~/.local/share/Trash/hatch (trashId, originalPath, deletion/expiry dates, status active/restored/expired). The services list is additionally intersected with the unit files that exist on disk right now (listUnitFiles), so a service whose unit file was deleted never appears, even when the last completed scan still lists it. A trash read failure returns trash=[] with trashError set instead of failing the whole state.",
     request: z.object({}),
     response: stateResponse,
     privileged: [privileged.listUnitFiles, privileged.listTrash],
@@ -1475,16 +1789,244 @@ export const Actions = {
 
   refreshData: defineAction({
     description:
-      "Runs a fresh scan of the live box RIGHT NOW, synchronously — no agent task is spawned. The privileged scanHost bridge collects the snapshot directly on the host (systemd system+user units with Description/status/user/enabled from the units themselves — user = the unit's User= directive, else root for system units and the user-manager owner's account for user units, enabled = the is-enabled unit file state — hook definitions, live `ss -tulnp` sockets for ports, SKILL.md frontmatter/headings for both skill roots, connector dirs) after first running the host user-manager keeper (/usr/local/sbin/user-manager-keeper.sh) when user@0 is down, and the snapshot is saved through applyScan before this action returns — a refresh takes seconds. Scan bookkeeping lives in meta (scan_status/scan_started_at, exposed by getState as `scan`): refreshData stamps 'running' when the scan starts and applyScan flips it to 'done'; a 'running' scan older than 3 minutes counts as failed (the scan died without saving) and no longer blocks a new scan. When a scan is already running, refreshData returns started=true with alreadyRunning=true instead of starting a duplicate — the caller waits for that scan's snapshot. The scan snapshot never touches approvals, but the refresh cycle is an auto-archive check point: terminal approvals idle 7+ days are archived by the sweep in applyScan/getState (or call autoArchiveCheck directly). Driven by the managed cron space-governance-refresh-30m, which invokes this every 30 min. The panel's Refresh button also invokes this to force a fresh scan of the whole panel on demand; the same Refresh re-reads the KANBAN approvals (panel DB, re-read by getState) so every section shows current data once the new snapshot lands.",
-    request: z.object({}),
+      "Refreshes the whole panel in two lanes. Host lane, synchronous: the privileged scanHost bridge scans SERVICE, PORT (live ss), SKILLS and MCP from the ENABLED rows of the scan-path checklist (scan-paths.json, edited in the SCAN PATHS menu — no hardcoded directories) and saves the snapshot before returning, in seconds. Agent lane: unless agentLists=false, an agent task wakes the user's agent to list CRON with cron.list and HOOKS with hooks.list (include_disabled, goal-owned/system/heartbeat included) and save them through saveAgentLists — those menus are never scanned from definition directories. Scan bookkeeping lives in meta (scan_status/scan_started_at); a 'running' scan older than 3 minutes counts as failed. Approvals are never touched by the snapshot, but the refresh is an auto-archive check point.",
+    request: z.object({
+      // false = host scan only (no agent task); the panel Refresh
+      // button always refreshes both lanes.
+      agentLists: z.boolean().default(true),
+    }),
     response: z.object({
       started: z.boolean(),
       alreadyRunning: z.boolean(),
       message: z.string(),
     }),
     privileged: [privileged.scanHost, privileged.listUnitFiles],
+    async handler(ctx, args) {
+      const scan = await runDirectScan(ctx);
+      if (!scan.started || !args.agentLists) return scan;
+      return { ...scan, message: scan.message + (await spawnAgentListsTask(ctx)) };
+    },
+  }),
+
+  saveAgentLists: defineAction({
+    description:
+      "Saves the full CRON and HOOKS detail exactly as the agent tools returned it. Crons: cron.list (include_disabled=true; goal-owned, system and heartbeat included, nothing filtered) plus cron.status and cron.view per id — schedule/owner/mode/isSystem/isHeartbeat/safetyStopped/definitionPath, timezone, executionKind=execution.kind, timeoutSecs, retryMax/retryOnFailure, lastStatus, last/next/success run epoch seconds, consecutiveFailures, queued/running runs, blocked, and lastError from cron.runs limit=1 only when the last run failed; never the task body or delivery chat ids. Hooks: hooks.list plus hooks.view and hooks.logs limit=1 per hook — poll/script/delivery, scriptTimeoutSecs, created/updated ms, log/state paths, last outcome/reason/time/duration; never the prompt. Replaces both tables wholesale and stamps agent_refreshed_at. Called by the refresh agent task, and directly by the periodic HEARTBEAT agent with the same tool results.",
+    request: z.object({
+      crons: z.array(agentCronRow).max(500),
+      hooks: z.array(agentHookRow).max(200),
+    }),
+    response: z.object({
+      saved: z.literal(true),
+      crons: z.number(),
+      hooks: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const stamp = new Date().toISOString();
+      const statements: BatchItem<"sqlite">[] = [
+        db.delete(schema.crons),
+        db.delete(schema.hooks),
+      ];
+      if (args.crons.length > 0)
+        statements.push(
+          db.insert(schema.crons).values(
+            args.crons.map(cronDbRow),
+          ),
+        );
+      if (args.hooks.length > 0)
+        statements.push(
+          db.insert(schema.hooks).values(
+            args.hooks.map(hookDbRow),
+          ),
+        );
+      statements.push(
+        db
+          .insert(schema.meta)
+          .values({ key: "agent_refreshed_at", value: stamp })
+          .onConflictDoUpdate({
+            target: schema.meta.key,
+            set: { value: stamp },
+          }),
+      );
+      const [first, ...rest] = statements;
+      if (first) await db.batch([first, ...rest]);
+      ctx.invalidateQueries();
+      return {
+        saved: true as const,
+        crons: args.crons.length,
+        hooks: args.hooks.length,
+      };
+    },
+  }),
+
+  setAgentEnabled: defineAction({
+    description:
+      "The ONLY action the panel offers on agent-tool rows: enable or disable one HOOK. CRON deliberately has no action — cron mutation from a Space agent task is not supported (the runtime refuses it, 'execution has no durable presentation chat owner', even with the Main chat_id sent explicitly in delivery; proven 2026-12-14), so crons are view-only here and toggled from the main chat. The hook row must already be in the stored agent-tool list. Wakes the user's agent with an agent task that runs exactly hooks.enable/hooks.disable for that one id, re-reads the row from the tools, and saves the real result through saveAgentToggleResult; the panel never guesses the new state. One request at a time (meta.agent_action pending).",
+    request: z.object({
+      kind: z.enum(["hook"]),
+      targetId: z.string().min(1).max(300),
+      enabled: z.boolean(),
+    }),
+    response: z.object({ started: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const label = "Hook";
+      const [row] = await db
+        .select()
+        .from(schema.hooks)
+        .where(eq(schema.hooks.hookId, args.targetId));
+      if (!row)
+        throw new Error(`Hook ${args.targetId} tidak ada di daftar panel — tekan Refresh dulu.`);
+      const current = row.enabled === 1;
+      if (current === args.enabled) {
+        return {
+          started: false,
+          message: `${label} ${args.targetId} sudah ${args.enabled ? "ENABLED" : "DISABLED"} di daftar terakhir agent.`,
+        };
+      }
+      const [pendingRow] = await db
+        .select()
+        .from(schema.meta)
+        .where(eq(schema.meta.key, "agent_action"));
+      // Resolve against the real task lifecycle first: a dead task
+      // must not gate new requests until the 15-minute stale read.
+      const pending = await resolveAgentAction(ctx, pendingRow?.value);
+      if (pending?.status === "pending") {
+        throw new Error(
+          `Aksi agent lain masih berjalan (${pending.kind} ${pending.targetId}${pending.taskStatus ? `, task ${pending.taskStatus}` : ""}) — tunggu hasilnya masuk dulu.`,
+        );
+      }
+      const verb = args.enabled ? "enable" : "disable";
+      const toolCall = `${args.enabled ? "hooks.enable" : "hooks.disable"} dengan id=${JSON.stringify(args.targetId)}`;
+      const reread = `baca ulang barisnya saja: hooks.list include_disabled=true (ambil id itu), hooks.view, dan hooks.logs limit=1, lalu buat baris hook lengkap: ${HOOK_ROW_MAPPING} Simpan lewat action yang diminta dengan kind="hook", targetId=${JSON.stringify(args.targetId)}, ok=true, message singkat hasilnya, dan hook=baris itu.`;
+      const task = [
+        `Panel Governance meminta SATU aksi persis: ${verb} hook ${JSON.stringify(args.targetId)}. Ini permintaan operator dari panelnya sendiri.`,
+        `1. Jalankan ${toolCall}. Jangan melakukan aksi lain apa pun: tidak ada edit, hapus, atau menyentuh hook/cron lain.`,
+        `2. Bila berhasil, ${reread}`,
+        `3. Bila tool menolak atau gagal, jangan coba jalan lain — simpan lewat action yang diminta dengan kind="hook", targetId=${JSON.stringify(args.targetId)}, ok=false, dan message berisi pesan kegagalan tool apa adanya (ringkas).`,
+      ].join("\n");
+      const pendingAction: AgentAction = {
+        kind: args.kind,
+        targetId: args.targetId,
+        enabled: args.enabled,
+        status: "pending",
+        message: `${label} ${args.targetId}: ${verb} diminta — agent sedang menjalankannya lewat agent tools.`,
+        at: new Date().toISOString(),
+        taskId: null,
+        taskStatus: null,
+      };
+      await setAgentAction(ctx, pendingAction);
+      // NO dedupeKey here, deliberately. The old constant
+      // "governance-agent-toggle" made the daemon return the EXISTING
+      // handle while a matching task was active OR RECENTLY TERMINAL
+      // (SDK contract) — so a toggle pressed after an earlier one
+      // finished could be accepted with ok:true and never run at all.
+      // The pending gate above is the single-flight; allowParallel
+      // also drops exact-message single-flight for a retry of the
+      // same request. A spawn that throws (not just ok:false) is
+      // recorded failed too — before, it left the pending row behind
+      // claiming the agent was on it.
+      let res: Awaited<ReturnType<Ctx["agent"]["spawnTask"]>>;
+      try {
+        res = await ctx.agent.spawnTask(task, {
+          expectsAction: "saveAgentToggleResult",
+          allowParallel: true,
+        });
+      } catch (e) {
+        res = {
+          ok: false,
+          error: e instanceof Error ? e.message : String(e),
+        };
+      }
+      if (!res.ok) {
+        await setAgentAction(ctx, {
+          ...pendingAction,
+          status: "failed",
+          message: `${label} ${args.targetId}: agent task gagal dimulai (${res.error}).`,
+          at: new Date().toISOString(),
+        });
+        ctx.invalidateQueries();
+        throw new Error(`Agent task gagal dimulai (${res.error}).`);
+      }
+      // Keep the handle: every later read checks ctx.agent.status
+      // (resolveAgentAction), so queued/running/failed/unsatisfied
+      // is visible with the runtime's reason instead of a blind
+      // "sedang menjalankannya".
+      await setAgentAction(ctx, { ...pendingAction, taskId: res.taskId });
+      ctx.invalidateQueries();
+      return {
+        started: true,
+        message: `${label} ${args.targetId}: ${verb} diminta — agent task ${res.taskId} diterima runtime, baris berubah begitu hasil nyatanya disimpan.`,
+      };
+    },
+  }),
+
+  saveAgentToggleResult: defineAction({
+    description:
+      "Saves the real result of one panel HOOK enable/disable request, called by the agent task setAgentEnabled woke (CRON has no panel action — not supported from a Space agent task). ok=true must carry the re-read hook row (hooks.list+view+logs, same mapping as saveAgentLists) and that row replaces the stored one; ok=false carries the tool failure message and changes no row. Either way meta.agent_action is stamped done/failed so the panel banner shows what actually happened.",
+    request: z.object({
+      kind: z.enum(["hook"]),
+      targetId: z.string().min(1).max(300),
+      ok: z.boolean(),
+      message: z.string().min(1).max(2000),
+      hook: agentHookRow.optional(),
+    }),
+    response: z.object({ saved: z.literal(true) }),
+    async handler(ctx, args): Promise<{ saved: true }> {
+      const db = ctx.db<typeof schema>();
+      const [pendingRow] = await db
+        .select()
+        .from(schema.meta)
+        .where(eq(schema.meta.key, "agent_action"));
+      const pending = parseAgentAction(pendingRow?.value);
+      if (args.ok) {
+        if (!args.hook || args.hook.hookId !== args.targetId)
+          throw new Error("ok=true untuk hook wajib membawa baris hook hasil baca ulang dengan hookId yang sama.");
+        await db
+          .update(schema.hooks)
+          .set(hookDbRow(args.hook))
+          .where(eq(schema.hooks.hookId, args.targetId));
+      }
+      await setAgentAction(ctx, {
+        kind: args.kind,
+        targetId: args.targetId,
+        enabled: args.hook?.enabled ?? pending?.enabled ?? false,
+        status: args.ok ? "done" : "failed",
+        message: args.message,
+        at: new Date().toISOString(),
+        taskId: pending?.taskId ?? null,
+        taskStatus: "completed",
+      });
+      ctx.invalidateQueries();
+      return { saved: true };
+    },
+  }),
+
+  getScanPaths: defineAction({
+    description:
+      "Returns the scan-path checklist (scan-paths.json): the default-plus-user path list per host-scanned category (services, skills, mcp), each row {path, origin, enabled}. Categories the file does not declare yet show their defaults. CRON/HOOKS are not here — they come from cron.list / hooks.list.",
+    request: z.object({}),
+    response: z.object({ paths: scanPathsOut, file: z.string() }),
+    privileged: [privileged.readScanPaths],
     async handler(ctx) {
-      return runDirectScan(ctx);
+      const res = await ctx.executePrivileged(privileged.readScanPaths, {});
+      return { paths: scanPathsOut.parse(res.paths), file: res.file };
+    },
+  }),
+
+  saveScanPaths: defineAction({
+    description:
+      "Saves the whole scan-path checklist to scan-paths.json (checked/unchecked default paths plus user-added paths per category: services origin user|system, skills user|project|platform, mcp user|platform; paths start with ~/ or /). The next host scan reads enabled rows only. Invalid or duplicate rows are refused with a clear error and nothing is saved.",
+    request: z.object({ paths: scanPathsOut }),
+    response: z.object({ paths: scanPathsOut, file: z.string() }),
+    privileged: [privileged.writeScanPaths],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.writeScanPaths, {
+        paths: args.paths,
+      });
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return { paths: scanPathsOut.parse(res.paths), file: res.file };
     },
   }),
 
@@ -1611,7 +2153,7 @@ export const Actions = {
 
   saveScan: defineAction({
     description:
-      "Saves one scan snapshot: replaces services, hooks, ports, skills, MCP and cron rows, stamps refreshed_at, and marks the scan bookkeeping 'done' (meta scan_status) so the panel's Refresh can see the scan completed. Reported services are intersected with the unit files on disk at save time (listUnitFiles): a reported unit with no unit file in ~/.config/systemd/user or /etc/systemd/system is dropped, never stored. Cron rows carry the `owner` declared in each definition's frontmatter in ~/workspace/cron.d (empty only when the definition declares none); a payload whose scanError reports a cron read failure ('crons:' note) leaves the stored cron rows untouched instead of replacing them with an empty snapshot. This is the external save entry with the same payload shape refreshData's direct host scan produces internally — refreshData no longer needs an agent task to call it, but the entry stays for any caller that already collects a snapshot itself.",
+      "Saves one scan snapshot: replaces services, hooks, ports, skills, MCP and cron rows, stamps refreshed_at, and marks the scan bookkeeping 'done' (meta scan_status) so the panel's Refresh can see the scan completed. Reported services are intersected with the unit files on disk at save time (listUnitFiles): a reported unit with no unit file in the enabled SERVICE checklist dirs is dropped, never stored. hooks/crons are optional: omitted, the stored agent-tool lists (cron.list / hooks.list via saveAgentLists) stay untouched. External save entry for any caller that already collects a snapshot itself.",
     request: scanPayload,
     response: z.object({ saved: z.literal(true) }),
     privileged: [privileged.listUnitFiles],

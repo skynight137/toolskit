@@ -66,6 +66,17 @@ export const hooks = sqliteTable("hooks", {
   pollIntervalSecs: integer("poll_interval_secs"),
   scriptPath: text("script_path").notNull().default(""),
   delivery: text("delivery").notNull().default(""),
+  // Full detail from hooks.view + hooks.logs (limit 1), saved by the
+  // refresh agent task. Prompt text is deliberately not stored.
+  scriptTimeoutSecs: integer("script_timeout_secs"),
+  createdAtMs: integer("created_at_ms"),
+  updatedAtMs: integer("updated_at_ms"),
+  logPath: text("log_path").notNull().default(""),
+  statePath: text("state_path").notNull().default(""),
+  lastOutcome: text("last_outcome").notNull().default(""),
+  lastReason: text("last_reason").notNull().default(""),
+  lastRunAtMs: integer("last_run_at_ms"),
+  lastDurationMs: integer("last_duration_ms"),
 });
 
 export const ports = sqliteTable("ports", {
@@ -122,8 +133,31 @@ export const crons = sqliteTable("crons", {
   // Lifecycle owner from the definition frontmatter ('space:<slug>',
   // 'goal:<slug>', …); '' when the definition declares none.
   owner: text("owner").notNull().default(""),
-  // execution.kind from the definition: 'agent' / 'space_action' / ''.
+  // execution.kind from cron.view: 'agent' / 'space_action' / ''.
   executionKind: text("execution_kind").notNull().default(""),
+  // Full detail from cron.list + cron.status + cron.view (plus
+  // cron.runs limit 1 only when the last run failed, for lastError),
+  // saved by the refresh agent task. Task body and delivery chat ids
+  // are deliberately not stored. Times are epoch seconds (UTC) as the
+  // tools return them; null = tool reported none / legacy snapshot.
+  mode: text("mode").notNull().default(""),
+  isSystem: integer("is_system").notNull().default(0),
+  isHeartbeat: integer("is_heartbeat").notNull().default(0),
+  safetyStopped: integer("safety_stopped").notNull().default(0),
+  definitionPath: text("definition_path").notNull().default(""),
+  timezone: text("timezone").notNull().default(""),
+  timeoutSecs: integer("timeout_secs"),
+  retryMax: integer("retry_max"),
+  retryOnFailure: integer("retry_on_failure"),
+  lastStatus: text("last_status").notNull().default(""),
+  lastRunAtUtc: integer("last_run_at_utc"),
+  lastSuccessAtUtc: integer("last_success_at_utc"),
+  nextRunAtUtc: integer("next_run_at_utc"),
+  consecutiveFailures: integer("consecutive_failures"),
+  queuedRuns: integer("queued_runs"),
+  runningRuns: integer("running_runs"),
+  blocked: text("blocked").notNull().default(""),
+  lastError: text("last_error").notNull().default(""),
 });
 
 export const meta = sqliteTable("meta", {

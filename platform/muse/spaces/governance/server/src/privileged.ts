@@ -427,7 +427,10 @@ export const privileged = definePrivilegedContracts({
   },
   scanHost: {
     request: z.object({}),
-    // The full snapshot, in exactly the saveScan request shape.
+    // Host-scanned sections only (services/ports/skills/mcp, from the
+    // enabled scan-paths.json checklist rows). CRON and HOOKS are NOT
+    // scanned from directories: they come from the agent tools
+    // cron.list / hooks.list via the refresh agent task (or HEARTBEAT).
     response: z.object({
       services: z.array(
         z.object({
@@ -439,15 +442,6 @@ export const privileged = definePrivilegedContracts({
           status: z.string(),
           user: z.string(),
           enabled: z.string(),
-        }),
-      ),
-      hooks: z.array(
-        z.object({
-          hookId: z.string(),
-          enabled: z.boolean(),
-          pollIntervalSecs: z.number().nullable(),
-          scriptPath: z.string(),
-          delivery: z.string(),
         }),
       ),
       ports: z.array(
@@ -482,17 +476,6 @@ export const privileged = definePrivilegedContracts({
           origin: z.enum(["platform", "user"]),
         }),
       ),
-      crons: z.array(
-        z.object({
-          cronId: z.string(),
-          title: z.string(),
-          enabled: z.boolean(),
-          schedule: z.string(),
-          scheduleKind: z.string(),
-          owner: z.string(),
-          executionKind: z.string(),
-        }),
-      ),
       systemConnectorCount: z.number().nullable(),
       scanError: z.string().nullable(),
     }),
@@ -500,6 +483,39 @@ export const privileged = definePrivilegedContracts({
     // The scan itself is seconds; the headroom covers a keeper revival
     // of a down user manager (dbus + user@0 + unit restarts) first.
     timeoutMs: 180000,
+  },
+  readScanPaths: {
+    request: z.object({}),
+    response: z.object({
+      // The scan-path checklist (scan-paths.json), defaults filled in
+      // for any category the file does not declare yet.
+      paths: z.object({
+        services: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+        skills: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+        mcp: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+      }),
+      file: z.string(),
+    }),
+    capabilities: ["fs.read"],
+    timeoutMs: 15000,
+  },
+  writeScanPaths: {
+    request: z.object({ paths: z.object({
+        services: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+        skills: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+        mcp: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+      }) }),
+    response: z.object({
+      error: z.string(),
+      paths: z.object({
+        services: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+        skills: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+        mcp: z.array(z.object({ path: z.string().min(1).max(1024), origin: z.string().min(1).max(50), enabled: z.boolean() })).max(100),
+      }),
+      file: z.string(),
+    }),
+    capabilities: ["fs.read", "fs.write"],
+    timeoutMs: 15000,
   },
   fmListDir: {
     request: z.object({
@@ -718,24 +734,34 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
     };
   },
   async listUnitFiles() {
-    // The two dirs the scan enumerates. The user dir is resolved via
-    // homedir(); on this box /root/.config/systemd is a
-    // symlink to /home/hatch/.config/systemd, so either home lands on
-    // the same unit files.
-    const read = async (dir: string): Promise<string[] | null> => {
-      try {
-        const entries = await readdir(dir);
-        return entries
-          .filter((e) => e.endsWith(".service"))
-          .map((e) => e.slice(0, -".service".length))
-          .sort();
-      } catch {
-        return null;
+    // The enabled SERVICE dirs of the scan-path checklist, unioned per
+    // scope — the same dirs the scan enumerates. A scope with no enabled
+    // dir is [] (its rows are filtered out); a scope whose enabled dirs
+    // are ALL unreadable is null (rows left unfiltered, not blanked).
+    const { paths } = await readScanPathsConfig();
+    const perScope = async (scope: string): Promise<string[] | null> => {
+      const dirs = paths.services.filter(
+        (e) => e.enabled && e.origin === scope,
+      );
+      if (dirs.length === 0) return [];
+      const names = new Set<string>();
+      let readAny = false;
+      for (const entry of dirs) {
+        try {
+          for (const e of await readdir(expandScanPath(entry.path))) {
+            if (e.endsWith(".service"))
+              names.add(e.slice(0, -".service".length));
+          }
+          readAny = true;
+        } catch {
+          // one unreadable dir does not blank the scope
+        }
       }
+      return readAny ? [...names].sort() : null;
     };
     const [user, system] = await Promise.all([
-      read(join(homedir(), ".config", "systemd", "user")),
-      read("/etc/systemd/system"),
+      perScope("user"),
+      perScope("system"),
     ]);
     return { user, system };
   },
@@ -867,6 +893,52 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
   },
   async scanHost() {
     return scanHostSnapshot();
+  },
+  async readScanPaths() {
+    return readScanPathsConfig();
+  },
+  async writeScanPaths(args) {
+    const file = await scanPathsFile();
+    const paths: ScanPathsConfig = {
+      services: normalizeScanPathRows(args.paths.services, "services"),
+      skills: normalizeScanPathRows(args.paths.skills, "skills"),
+      mcp: normalizeScanPathRows(args.paths.mcp, "mcp"),
+    };
+    // normalize drops rows it cannot accept; a count change means the
+    // caller sent something invalid — refuse loudly instead of saving
+    // a silently shortened checklist.
+    for (const category of ["services", "skills", "mcp"] as const) {
+      if (paths[category].length !== args.paths[category].length) {
+        return {
+          error:
+            "Ada path yang tidak valid atau duplikat (path harus diawali ~/ atau /, dan asal harus sesuai kategorinya) — checklist tidak disimpan.",
+          paths: (await readScanPathsConfig()).paths,
+          file,
+        };
+      }
+    }
+    try {
+      await writeFile(
+        file,
+        JSON.stringify(
+          {
+            comment:
+              "Governance scan path checklist (Xi 2026-12-14): default paths, user checks/unchecks and adds new paths in the SCAN PATHS menu; the host scan reads enabled entries only. Agent-tool lists (cron.list, hooks.list) are NOT here — Refresh wakes the agent via an agent task, and HEARTBEAT can save the same lists with agent tools.",
+            ...paths,
+          },
+          null,
+          2,
+        ) + "\n",
+        "utf8",
+      );
+    } catch (e) {
+      return {
+        error: `Checklist path gagal disimpan (${file}): ${e instanceof Error ? e.message : String(e)}`,
+        paths: (await readScanPathsConfig()).paths,
+        file,
+      };
+    }
+    return { error: "", paths, file };
   },
   async fmListDir(args) {
     const empty = { path: args.path, entries: [] as z.infer<typeof fmEntrySchema>[] };
@@ -1322,23 +1394,18 @@ async function runSystemctlCmd(
 //     after the keeper ran, user-unit status falls back to live-process
 //     inference ('active' when the ExecStart binary is running, else
 //     'unknown') and enabled stays ''.
-//   hooks: every JSON in ~/hooks/definitions/.
 //   ports: live `ss -tulnp` only — one row per socket, deduped on
 //     port+bind+protocol, sorted by numeric port.
-//   skills: THREE roots — ~/skills (origin 'user',
-//     YAML frontmatter), ~/workspace/.agents/skills (origin 'project',
-//     project-level skills, same YAML frontmatter), and /opt/muse/skills
-//     (origin 'platform', no frontmatter: name = first `# ` heading,
-//     description = first paragraph line after it).
-//   mcp: BOTH roots, exactly like skills — every dir in
-//     ~/workspace/custom-connectors/ (origin 'user') and every dir in
-//     /opt/hatch/connectors/ (origin 'platform'), each parsed from its
-//     connector.yaml, else the CONNECTOR.md fallback (a missing
-//     connector.yaml is normal, never an error). Platform connectors
-//     are listed individually, not just counted.
-//   crons: every *.md definition under ~/workspace/cron.d/<bucket>/
-//     (frontmatter id/title/enabled/owner + schedule/execution blocks);
-//     _archive/_invalid dirs are not live definitions and are skipped.
+//   skills / mcp / services dirs: the ENABLED rows of the scan-path
+//     checklist (scan-paths.json, edited in the SCAN PATHS menu —
+//     defaults ~/skills user, ~/workspace/custom-skills project,
+//     /opt/muse/skills platform; ~/workspace/custom-connectors user,
+//     /opt/hatch/connectors platform; systemd user/system unit dirs).
+//     Skills parse YAML frontmatter when present, else the first `# `
+//     heading + paragraph line; connectors parse connector.yaml, else
+//     the CONNECTOR.md fallback. CRON and HOOKS are not scanned here:
+//     the agent lists them with cron.list / hooks.list (refresh agent
+//     task, or HEARTBEAT) and saves them through saveAgentLists.
 // A source that cannot be read at all yields an empty array for that
 // section plus a note in scanError; the rest still saves.
 // ---------------------------------------------------------------------------
@@ -1395,6 +1462,120 @@ async function pickHomeDir(rel: string): Promise<string> {
   } catch {
     return join("/home/hatch", rel);
   }
+}
+
+/* ---------------- Scan path checklist (scan-paths.json) ----------------
+ * Operator, 2026-12-14: the scan no longer hardcodes its directories.
+ * scan-paths.json (next to this Space) holds the DEFAULT path list per
+ * scanned category; the SCAN PATHS menu checks/unchecks rows and adds
+ * new paths, and the host scan reads enabled rows only. Menus the agent
+ * can list with its own tools (CRON via cron.list, HOOKS via hooks.list)
+ * are deliberately not here — Refresh wakes the agent with an agent task
+ * to save those lists, and HEARTBEAT can do the same with agent tools.
+ * PORT is live `ss`, TRASH is the platform trash store read live. */
+
+type ScanPathEntry = { path: string; origin: string; enabled: boolean };
+type ScanPathsConfig = {
+  services: ScanPathEntry[];
+  skills: ScanPathEntry[];
+  mcp: ScanPathEntry[];
+};
+type ScanPathCategory = keyof ScanPathsConfig;
+
+const SCAN_PATH_DEFAULTS: ScanPathsConfig = {
+  services: [
+    { path: "~/.config/systemd/user", origin: "user", enabled: true },
+    { path: "/etc/systemd/system", origin: "system", enabled: true },
+  ],
+  skills: [
+    { path: "~/skills", origin: "user", enabled: true },
+    { path: "~/workspace/custom-skills", origin: "project", enabled: true },
+    { path: "/opt/muse/skills", origin: "platform", enabled: true },
+  ],
+  mcp: [
+    { path: "~/workspace/custom-connectors", origin: "user", enabled: true },
+    { path: "/opt/hatch/connectors", origin: "platform", enabled: true },
+  ],
+};
+
+const SCAN_PATH_ORIGINS: Record<ScanPathCategory, string[]> = {
+  services: ["user", "system"],
+  skills: ["user", "project", "platform"],
+  mcp: ["user", "platform"],
+};
+
+const SCAN_PATHS_CANONICAL =
+  "/home/hatch/workspace/ts-spaces/governance/scan-paths.json";
+
+/** scan-paths.json location: the bridge cwd first, else the Space dir. */
+async function scanPathsFile(): Promise<string> {
+  for (const candidate of [
+    join(process.cwd(), "scan-paths.json"),
+    SCAN_PATHS_CANONICAL,
+  ]) {
+    try {
+      await stat(candidate);
+      return candidate;
+    } catch {
+      // try the next candidate
+    }
+  }
+  return SCAN_PATHS_CANONICAL;
+}
+
+/** One category from untrusted JSON: valid rows only, deduped by path.
+ *  A category the file does not declare falls back to the defaults; a
+ *  declared empty list is respected (nothing scanned for it). */
+function normalizeScanPathRows(
+  raw: unknown,
+  category: ScanPathCategory,
+): ScanPathEntry[] {
+  if (!Array.isArray(raw)) return SCAN_PATH_DEFAULTS[category];
+  const seen = new Set<string>();
+  const out: ScanPathEntry[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const path = typeof r.path === "string" ? r.path.trim() : "";
+    const origin = typeof r.origin === "string" ? r.origin : "";
+    if (!path || seen.has(path)) continue;
+    if (!SCAN_PATH_ORIGINS[category].includes(origin)) continue;
+    if (path !== "~" && !path.startsWith("~/") && !path.startsWith("/"))
+      continue;
+    seen.add(path);
+    out.push({ path, origin, enabled: r.enabled !== false });
+  }
+  return out;
+}
+
+async function readScanPathsConfig(): Promise<{
+  paths: ScanPathsConfig;
+  file: string;
+}> {
+  const file = await scanPathsFile();
+  let parsed: Record<string, unknown> = {};
+  try {
+    const raw: unknown = JSON.parse(await readFile(file, "utf8"));
+    if (typeof raw === "object" && raw !== null)
+      parsed = raw as Record<string, unknown>;
+  } catch {
+    // Missing/unreadable file: every category shows its defaults.
+  }
+  return {
+    file,
+    paths: {
+      services: normalizeScanPathRows(parsed.services, "services"),
+      skills: normalizeScanPathRows(parsed.skills, "skills"),
+      mcp: normalizeScanPathRows(parsed.mcp, "mcp"),
+    },
+  };
+}
+
+/** Checklist path → absolute (~ is the operator home, /home/hatch). */
+function expandScanPath(path: string): string {
+  if (path === "~") return FM_ROOT;
+  if (path.startsWith("~/")) return join(FM_ROOT, path.slice(2));
+  return path;
 }
 
 /* ---------------- VM trash (~/.local/share/Trash/hatch) ---------------- */
@@ -1763,23 +1944,40 @@ function execStartBinary(execStart: string): string {
   return basename(first.replace(/^[-+@:!]+/, ""));
 }
 
-async function scanServices(errors: string[]): Promise<ScanService[]> {
+async function scanServices(
+  errors: string[],
+  entries: ScanPathEntry[],
+): Promise<ScanService[]> {
   const out: ScanService[] = [];
-  const scopes: { scope: "user" | "system"; dir: string }[] = [
-    { scope: "user", dir: await pickHomeDir(".config/systemd/user") },
-    { scope: "system", dir: "/etc/systemd/system" },
-  ];
+  // Enabled checklist rows only; a unit in two dirs of one scope counts
+  // once (first dir wins).
+  const scopes = entries
+    .filter((e) => e.enabled)
+    .map((e) => ({
+      scope: (e.origin === "system" ? "system" : "user") as
+        | "user"
+        | "system",
+      dir: expandScanPath(e.path),
+      label: e.path,
+    }));
+  const seenUnits = new Set<string>();
   let managerUser = "";
   let procNames: Set<string> | null = null;
-  for (const { scope, dir } of scopes) {
+  for (const { scope, dir, label } of scopes) {
     let files: string[];
     try {
       files = (await readdir(dir))
         .filter((e) => e.endsWith(".service"))
-        .sort();
+        .sort()
+        .filter((f) => {
+          const key = `${scope}|${f}`;
+          if (seenUnits.has(key)) return false;
+          seenUnits.add(key);
+          return true;
+        });
     } catch (e) {
       errors.push(
-        `services (${scope}): direktori unit tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
+        `services (${scope} ${label}): direktori unit tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
       );
       continue;
     }
@@ -1836,60 +2034,6 @@ async function scanServices(errors: string[]): Promise<ScanService[]> {
         enabled: enabledWords?.[i] ?? "",
       });
     });
-  }
-  return out;
-}
-
-async function scanHooks(errors: string[]): Promise<
-  {
-    hookId: string;
-    enabled: boolean;
-    pollIntervalSecs: number | null;
-    scriptPath: string;
-    delivery: string;
-  }[]
-> {
-  const dir = await pickHomeDir("hooks/definitions");
-  let files: string[];
-  try {
-    files = (await readdir(dir)).filter((e) => e.endsWith(".json")).sort();
-  } catch (e) {
-    errors.push(
-      `hooks: direktori definisi tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
-    );
-    return [];
-  }
-  const out: {
-    hookId: string;
-    enabled: boolean;
-    pollIntervalSecs: number | null;
-    scriptPath: string;
-    delivery: string;
-  }[] = [];
-  for (const f of files) {
-    try {
-      const raw: unknown = JSON.parse(await readFile(join(dir, f), "utf8"));
-      if (typeof raw !== "object" || raw === null) continue;
-      const d = raw as Record<string, unknown>;
-      const hookId = typeof d.id === "string" ? d.id : "";
-      if (!hookId) continue;
-      const deliveryRaw =
-        typeof d.delivery === "object" && d.delivery !== null
-          ? (d.delivery as Record<string, unknown>).surface
-          : undefined;
-      out.push({
-        hookId,
-        enabled: d.enabled === true,
-        pollIntervalSecs:
-          typeof d.poll_interval_secs === "number"
-            ? d.poll_interval_secs
-            : null,
-        scriptPath: typeof d.script_path === "string" ? d.script_path : "",
-        delivery: typeof deliveryRaw === "string" ? deliveryRaw : "",
-      });
-    } catch {
-      // One unreadable definition is skipped, not a whole-source failure.
-    }
   }
   return out;
 }
@@ -1971,34 +2115,24 @@ type ScanSkillRow = {
   origin: "platform" | "user" | "project";
 };
 
-async function scanSkills(errors: string[]): Promise<ScanSkillRow[]> {
+async function scanSkills(
+  errors: string[],
+  entries: ScanPathEntry[],
+): Promise<ScanSkillRow[]> {
   const out: ScanSkillRow[] = [];
-  // Dedup by slug across roots, first root wins (user → project →
-  // platform): api-and-interface-design lives in both ~/skills and
-  // .agents/skills, and counts once — as USER, so PROJECT shows the 9
-  // net-new project skills (KANBAN #12).
+  // Enabled checklist rows in list order; dedup by slug across roots,
+  // first root wins (defaults: user -> project -> platform).
   const seenSlugs = new Set<string>();
-  // (a) USER + PROJECT skills — both YAML frontmatter, same parse; only
-  // the root and the origin badge differ. User skills live at $MUSE_SKILLS
-  // (canonical $MUSE_HOME/skills, moved from workspace/custom-skills
-  // 2026-12-10); fall back to ~/skills.
-  const userSkillsRoot =
-    process.env.MUSE_SKILLS || (await pickHomeDir("skills"));
-  const frontmatterRoots: { root: string; origin: "user" | "project" }[] = [
-    { root: userSkillsRoot, origin: "user" },
-    { root: await pickHomeDir("workspace/.agents/skills"), origin: "project" },
-  ];
-  for (const { root, origin } of frontmatterRoots) {
+  for (const entry of entries.filter((e) => e.enabled)) {
+    const root = expandScanPath(entry.path);
+    const origin = entry.origin as "platform" | "user" | "project";
     let dirs: string[] | null = null;
     try {
-      const entries = await readdir(root, { withFileTypes: true });
-      dirs = entries
-        .filter((e) => e.isDirectory())
-        .map((e) => e.name)
-        .sort();
+      const found = await readdir(root, { withFileTypes: true });
+      dirs = found.filter((e) => e.isDirectory()).map((e) => e.name).sort();
     } catch (e) {
       errors.push(
-        `skills (${origin}): direktori tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
+        `skills (${origin} ${entry.path}): direktori tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
       );
     }
     if (!dirs) continue;
@@ -2012,41 +2146,20 @@ async function scanSkills(errors: string[]): Promise<ScanSkillRow[]> {
       }
       seenSlugs.add(slug);
       const fm = parseSkillFrontmatter(content);
-      out.push({
-        slug,
-        name: fm?.name || slug,
-        description: (fm?.description ?? "").slice(0, 500),
-        version: fm?.version ?? "",
-        tags: fm?.tags ?? [],
-        source: fm?.source ?? "",
-        origin,
-      });
-    }
-  }
-  // (b) PLATFORM skills — no frontmatter: heading + first paragraph line.
-  const platRoot = "/opt/muse/skills";
-  let platDirs: string[] | null = null;
-  try {
-    const entries = await readdir(platRoot, { withFileTypes: true });
-    platDirs = entries
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-      .sort();
-  } catch (e) {
-    errors.push(
-      `skills (platform): direktori tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
-    );
-  }
-  if (platDirs) {
-    for (const slug of platDirs) {
-      if (seenSlugs.has(slug)) continue;
-      let content: string;
-      try {
-        content = await readFile(join(platRoot, slug, "SKILL.md"), "utf8");
-      } catch {
+      if (fm && (fm.name || fm.description)) {
+        out.push({
+          slug,
+          name: fm.name || slug,
+          description: fm.description.slice(0, 500),
+          version: fm.version,
+          tags: fm.tags,
+          source: fm.source,
+          origin,
+        });
         continue;
       }
-      seenSlugs.add(slug);
+      // No frontmatter (platform skills): first `# ` heading + first
+      // paragraph line after it.
       const lines = content.split("\n");
       let name = slug;
       let headingIdx = -1;
@@ -2065,15 +2178,7 @@ async function scanSkills(errors: string[]): Promise<ScanSkillRow[]> {
         description = t.slice(0, 300);
         break;
       }
-      out.push({
-        slug,
-        name,
-        description,
-        version: "",
-        tags: [],
-        source: "",
-        origin: "platform",
-      });
+      out.push({ slug, name, description, version: "", tags: [], source: "", origin });
     }
   }
   return out;
@@ -2150,259 +2255,54 @@ async function parseConnectorDir(
   }
 }
 
-async function scanMcp(errors: string[]): Promise<{
+async function scanMcp(
+  errors: string[],
+  entries: ScanPathEntry[],
+): Promise<{
   mcpServers: ScanMcpRow[];
   systemConnectorCount: number | null;
 }> {
   const out: ScanMcpRow[] = [];
-  // (a) USER connectors — ~/workspace/custom-connectors (buatan sendiri).
-  const userRoot = await pickHomeDir("workspace/custom-connectors");
-  let userDirs: string[] | null = null;
-  try {
-    const entries = await readdir(userRoot, { withFileTypes: true });
-    userDirs = entries
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-      .sort();
-  } catch (e) {
-    errors.push(
-      `mcp (user): direktori custom-connectors tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
-    );
-  }
-  if (userDirs) {
-    for (const dirName of userDirs) {
-      const row = await parseConnectorDir(join(userRoot, dirName), dirName, "user");
-      if (row) out.push(row);
-    }
-  }
-  // (b) PLATFORM connectors — /opt/hatch/connectors, listed individually
-  // like platform skills (previously only counted in a summary line).
-  const platRoot = "/opt/hatch/connectors";
-  let platDirs: string[] | null = null;
-  try {
-    const entries = await readdir(platRoot, { withFileTypes: true });
-    platDirs = entries
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-      .sort();
-  } catch (e) {
-    errors.push(
-      `mcp (platform): /opt/hatch/connectors tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
-    );
-  }
+  const seen = new Set<string>();
   let systemConnectorCount: number | null = null;
-  if (platDirs) {
-    systemConnectorCount = platDirs.length;
-    for (const dirName of platDirs) {
-      const row = await parseConnectorDir(join(platRoot, dirName), dirName, "platform");
+  for (const entry of entries.filter((e) => e.enabled)) {
+    const root = expandScanPath(entry.path);
+    const origin = entry.origin as "platform" | "user";
+    let dirs: string[] | null = null;
+    try {
+      const found = await readdir(root, { withFileTypes: true });
+      dirs = found.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    } catch (e) {
+      errors.push(
+        `mcp (${origin} ${entry.path}): direktori tidak bisa dibaca (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    if (!dirs) continue;
+    if (origin === "platform")
+      systemConnectorCount = (systemConnectorCount ?? 0) + dirs.length;
+    for (const dirName of dirs) {
+      const key = `${origin}|${dirName}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const row = await parseConnectorDir(join(root, dirName), dirName, origin);
       if (row) out.push(row);
     }
   }
   return { mcpServers: out, systemConnectorCount };
 }
 
-type ScanCron = {
-  cronId: string;
-  title: string;
-  enabled: boolean;
-  schedule: string;
-  scheduleKind: string;
-  owner: string;
-  executionKind: string;
-};
-
 /**
- * Parses one cron definition's YAML frontmatter for the fields the
- * panel stores: top-level scalars id/title/enabled/owner, the nested
- * `schedule:` block (kind/timezone/time/every/at/dow/dom/month — flow
- * lists `[Sun]` or block lists), and the nested `execution:` block's
- * kind. Only the shapes these files actually use are handled.
- */
-function parseCronFrontmatter(content: string): {
-  id: string;
-  title: string;
-  enabled: boolean;
-  owner: string;
-  scheduleKind: string;
-  scheduleSummary: string;
-  executionKind: string;
-} | null {
-  if (!content.startsWith("---")) return null;
-  const end = content.indexOf("\n---", 3);
-  if (end < 0) return null;
-  const lines = content.slice(3, end).split("\n");
-  const top: Record<string, string> = {};
-  const sched: Record<string, string> = {};
-  const exec: Record<string, string> = {};
-  let block = "";
-  let lastSchedKey = "";
-  const listVal = (v: string): string =>
-    v
-      .replace(/^\[/, "")
-      .replace(/\]$/, "")
-      .split(",")
-      .map((t) => unquoteYaml(t.trim()))
-      .filter(Boolean)
-      .join(", ");
-  for (const line of lines) {
-    const topM = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (topM) {
-      block = topM[1] ?? "";
-      lastSchedKey = "";
-      const val = (topM[2] ?? "").trim();
-      if (val) top[block] = unquoteYaml(val);
-      continue;
-    }
-    const itemM = /^\s+-\s+(.*)$/.exec(line);
-    if (itemM && block === "schedule" && lastSchedKey) {
-      const cur = sched[lastSchedKey] ?? "";
-      const item = unquoteYaml((itemM[1] ?? "").trim());
-      sched[lastSchedKey] = cur ? `${cur}, ${item}` : item;
-      continue;
-    }
-    const subM = /^\s{2}([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (subM) {
-      const key = subM[1] ?? "";
-      const val = (subM[2] ?? "").trim();
-      if (block === "schedule") {
-        sched[key] = val.startsWith("[") ? listVal(val) : unquoteYaml(val);
-        lastSchedKey = key;
-      } else if (block === "execution") {
-        exec[key] = unquoteYaml(val);
-      }
-    }
-  }
-  const id = top.id ?? "";
-  if (!id) return null;
-  const kind = sched.kind ?? "";
-  const time = sched.time ?? "";
-  const parts: string[] = [];
-  switch (kind) {
-    case "interval":
-      parts.push(`interval ${sched.every ?? ""}`.trim());
-      if (sched.at) parts.push(`mulai ${sched.at}`);
-      break;
-    case "runonce":
-      parts.push(`runonce ${sched.at ?? ""}`.trim());
-      break;
-    case "daily":
-      parts.push(`daily ${time}`.trim());
-      break;
-    case "weekly":
-      parts.push(`weekly ${sched.dow ?? ""} ${time}`.trim());
-      break;
-    case "monthly":
-      parts.push(`monthly tgl ${sched.dom ?? ""} ${time}`.trim());
-      break;
-    case "yearly":
-      parts.push(`yearly ${sched.dom ?? ""}/${sched.month ?? ""} ${time}`.trim());
-      break;
-    default:
-      parts.push(kind || "—");
-  }
-  if (sched.timezone) parts.push(sched.timezone);
-  return {
-    id,
-    title: top.title ?? "",
-    enabled: (top.enabled ?? "").toLowerCase() === "true",
-    owner: top.owner ?? "",
-    scheduleKind: kind,
-    scheduleSummary: parts.join(" · "),
-    executionKind: exec.kind ?? "",
-  };
-}
-
-/**
- * Cron definitions: every *.md under ~/workspace/cron.d/<bucket>/
- * (bucket = secondly/minutely/hourly/daily/weekly/monthly/yearly/
- * runonce). Dirs starting with "_" (_archive, _invalid) are NOT live
- * definitions and are skipped. One unreadable/unparseable file is
- * skipped, not a whole-source failure. The frontmatter `owner:` scalar
- * is mapped verbatim onto the row ('' only when the definition itself
- * declares no owner). Roots: the homedir-resolved cron.d first, the
- * canonical /home/hatch cron.d as fallback whenever the first yields
- * zero definitions; zero definitions overall is reported as a scan
- * error, never a silent empty result.
- */
-async function scanCrons(errors: string[]): Promise<ScanCron[]> {
-  const byId = new Map<string, ScanCron>();
-  const readDir = async (dir: string) => {
-    let files: string[];
-    try {
-      files = (await readdir(dir)).filter((f) => f.endsWith(".md")).sort();
-    } catch {
-      return;
-    }
-    for (const f of files) {
-      try {
-        const parsed = parseCronFrontmatter(await readFile(join(dir, f), "utf8"));
-        if (!parsed || byId.has(parsed.id)) continue;
-        byId.set(parsed.id, {
-          cronId: parsed.id,
-          title: parsed.title,
-          enabled: parsed.enabled,
-          schedule: parsed.scheduleSummary,
-          scheduleKind: parsed.scheduleKind,
-          owner: parsed.owner,
-          executionKind: parsed.executionKind,
-        });
-      } catch {
-        // One unreadable definition is skipped.
-      }
-    }
-  };
-  const scanRoot = async (root: string): Promise<boolean> => {
-    let entries: { name: string; isDir: boolean }[];
-    try {
-      const raw = await readdir(root, { withFileTypes: true });
-      entries = raw.map((e) => ({ name: e.name, isDir: e.isDirectory() }));
-    } catch {
-      return false;
-    }
-    await readDir(root);
-    for (const e of entries) {
-      if (!e.isDir || e.name.startsWith("_")) continue;
-      await readDir(join(root, e.name));
-    }
-    return true;
-  };
-  // The definitions live in the operator's home. The privileged worker's
-  // homedir() normally IS that home, but if it ever resolves elsewhere
-  // (service environment, redeploy), a stat-able-but-wrong/empty cron.d
-  // there would silently yield zero rows — and an empty OWNER column for
-  // every job. So: scan the resolved root first, and whenever it yields
-  // nothing, also scan the canonical /home/hatch root and merge by id.
-  const primary = await pickHomeDir("workspace/cron.d");
-  const canonical = "/home/hatch/workspace/cron.d";
-  const primaryOk = await scanRoot(primary);
-  if (byId.size === 0 && primary !== canonical) {
-    await scanRoot(canonical);
-  }
-  if (!primaryOk && byId.size === 0) {
-    errors.push("crons: direktori cron.d tidak bisa dibaca");
-  } else if (byId.size === 0) {
-    // Zero definitions read is a scan failure, never a silent success:
-    // surface it so applyScan keeps the previous cron rows instead of
-    // replacing them with an empty, owner-less snapshot.
-    errors.push(
-      "crons: tidak ada definisi terbaca di ~/workspace/cron.d (scan cron kosong — baris lama dipertahankan)",
-    );
-  }
-  return [...byId.values()].sort((a, b) => a.cronId.localeCompare(b.cronId));
-}
-
-/**
- * The full scan: keeper first (so user-unit state comes from the real
- * bus), then every section in parallel. Never throws — a section that
- * fails wholesale comes back empty with a scanError note.
+ * The host scan: keeper first (so user-unit state comes from the real
+ * bus), then every host section in parallel, reading the enabled
+ * scan-path checklist rows. Never throws — a section that fails
+ * wholesale comes back empty with a scanError note. CRON/HOOKS are not
+ * here (agent tools, see the checklist comment above).
  */
 async function scanHostSnapshot(): Promise<{
   services: ScanService[];
-  hooks: Awaited<ReturnType<typeof scanHooks>>;
   ports: Awaited<ReturnType<typeof scanPorts>>;
   skills: Awaited<ReturnType<typeof scanSkills>>;
   mcpServers: ScanMcpRow[];
-  crons: ScanCron[];
   systemConnectorCount: number | null;
   scanError: string | null;
 }> {
@@ -2410,21 +2310,18 @@ async function scanHostSnapshot(): Promise<{
     await runKeeper();
   }
   const errors: string[] = [];
-  const [services, hooks, ports, skills, mcp, crons] = await Promise.all([
-    scanServices(errors),
-    scanHooks(errors),
+  const { paths } = await readScanPathsConfig();
+  const [services, ports, skills, mcp] = await Promise.all([
+    scanServices(errors, paths.services),
     scanPorts(errors),
-    scanSkills(errors),
-    scanMcp(errors),
-    scanCrons(errors),
+    scanSkills(errors, paths.skills),
+    scanMcp(errors, paths.mcp),
   ]);
   return {
     services,
-    hooks,
     ports,
     skills,
     mcpServers: mcp.mcpServers,
-    crons,
     systemConnectorCount: mcp.systemConnectorCount,
     scanError: errors.length > 0 ? errors.join("; ") : null,
   };

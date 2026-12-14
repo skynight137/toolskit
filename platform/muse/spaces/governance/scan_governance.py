@@ -4,7 +4,7 @@ import os, re, json, glob, subprocess
 # Versioning (rule 2026-12-09, operator): bump SCAN_VERSION on every
 # change; see CHANGELOG.md. 1.0.0 = versioning starts here (trash section
 # + project-skills counting included).
-SCAN_VERSION = "1.0.3"
+SCAN_VERSION = "1.0.4"
 
 HOME = os.path.expanduser("~")
 # Scan path checklist (Xi 2026-12-14): defaults in scan-paths.json next to
@@ -243,8 +243,8 @@ def parse_fm_fields(fm):
 skills = []
 # User skills live at $MUSE_SKILLS (canonical $MUSE_HOME/skills, moved
 # from workspace/custom-skills 2026-12-10); fall back to ~/skills.
-uroot = os.environ.get("MUSE_SKILLS") or _SKILL_ROOTS.get("user", os.path.join(HOME, "skills"))
-if os.path.isdir(uroot):
+uroot = _SKILL_ROOTS.get("user")
+if uroot and os.path.isdir(uroot):
     for d in sorted(os.listdir(uroot)):
         p = os.path.join(uroot, d, "SKILL.md")
         if not os.path.isfile(p):
@@ -267,7 +267,7 @@ if os.path.isdir(uroot):
             })
         except Exception as e:
             errors.append(f"skill user/{d}: {e}")
-else:
+elif uroot:
     errors.append(f"user skills dir unreadable: {uroot}")
 
 # Project-level skills live in workspace/custom-skills (moved from
@@ -275,8 +275,8 @@ else:
 # frontmatter parse as custom-skills; dedup by slug (api-and-interface-design
 # exists in both trees).
 seen_slugs = {s["slug"] for s in skills}
-aroot = _SKILL_ROOTS.get("project", os.path.join(HOME, "workspace/custom-skills"))
-if os.path.isdir(aroot):
+aroot = _SKILL_ROOTS.get("project")
+if aroot and os.path.isdir(aroot):
     for d in sorted(os.listdir(aroot)):
         if d in seen_slugs or d in SKIP:
             continue
@@ -300,11 +300,11 @@ if os.path.isdir(aroot):
             seen_slugs.add(d)
         except Exception as e:
             errors.append(f"skill agents/{d}: {e}")
-else:
+elif aroot:
     errors.append(f"agents skills dir unreadable: {aroot}")
 
-proot = _SKILL_ROOTS.get("platform", "/opt/muse/skills")
-if os.path.isdir(proot):
+proot = _SKILL_ROOTS.get("platform")
+if proot and os.path.isdir(proot):
     for d in sorted(os.listdir(proot)):
         p = os.path.join(proot, d, "SKILL.md")
         if not os.path.isfile(p):
@@ -350,7 +350,7 @@ if os.path.isdir(proot):
             })
         except Exception as e:
             errors.append(f"skill platform/{d}: {e}")
-else:
+elif proot:
     errors.append(f"platform skills dir unreadable: {proot}")
 
 mcp = []
@@ -460,7 +460,6 @@ trash.sort(key=lambda r: r["expiry_date"] or "9999")
 
 result = {
     "services": services,
-    "hooks": hooks,
     "ports": ports,
     "skills": skills,
     "mcpServers": mcp,

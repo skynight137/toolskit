@@ -26,7 +26,33 @@ const FIELDS = actionFields<typeof Actions>();
 // path absolut" (/home/hatch/…) from the preview action row and
 // the per-item ⋯ menu, with toast + "Tersalin" feedback. 1.4.1:
 // 1.4.0 copy features merged onto the 1.3.1 template (zod 4.6.6).
-export const GOV_VERSION = "1.4.1";
+// 1.5.0: SCAN PATHS menu — default path checklist (scan-paths.json)
+// the user checks/unchecks and extends; the host scan reads enabled
+// rows only, no hardcoded dirs. CRON/HOOKS leave the directory scan:
+// Refresh wakes the agent (agent task) to save cron.list / hooks.list,
+// and HEARTBEAT can save the same lists with agent tools. 1.6.0:
+// CRON/HOOKS full detail in the table (cron.list+status+view,
+// hooks.list+view+logs) and an ACTION column with Enable/Disable
+// only — run by the woken agent through its tools, system crons
+// view-only. 1.6.1: toggle agent task is no longer blind — the
+// spawnTask handle is stored and ctx.agent.status is read on every
+// load (queued/running shown, a terminal task that never saved its
+// result fails with the runtime's reason), the constant dedupeKey
+// that could return a recently-terminal handle without running
+// anything is gone, and a spawn that throws records failed.
+// 1.6.2: cron toggle chat_id is the Main chat, explicitly —
+// spawnTask has no chat parameter, so the woken agent resolves the
+// Main UUID with chat.list and sends cron.update delivery
+// [{chat_id: Main}], naming the sent prefix in the saved result.
+// Proven 2026-12-14: the runtime still refuses ("execution has no
+// durable presentation chat owner") — delivery does not substitute
+// for the execution's chat owner, and the banner says so plainly.
+// 1.6.3: CRON ACTION removed on the operator's word — only the HOOKS
+// toggle works; cron mutation from a Space agent task is not
+// supported (runtime: no durable presentation chat owner, Main
+// delivery included). CRON is view-only, the reason stated in the
+// menu; the server toggle accepts hooks only.
+export const GOV_VERSION = "1.6.3";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
@@ -38,6 +64,7 @@ type SectionId =
   | "ports"
   | "skills"
   | "mcp"
+  | "paths"
   | "files"
   | "trash";
 
@@ -677,19 +704,29 @@ function SectionGuide(props: {
     ),
     hooks: (
       <p>
-        Definisi hook dari ~/hooks/definitions: script polling yang
-        berjalan berkala dan membangunkan agent saat ada event. POLL =
-        interval polling dalam detik, DELIVERY = permukaan chat tujuan
-        hasil hook, SCRIPT = path script polling-nya.
+        Detail lengkap hook dari agent tools hooks.list + hooks.view +
+        hooks.logs — bukan scan direktori: Refresh membangunkan agent
+        untuk memperbaruinya, dan HEARTBEAT berkala bisa menyimpan
+        daftar yang sama. POLL / TIMEOUT = interval polling dan batas
+        script-nya, DELIVERY = permukaan chat tujuan, POLL TERAKHIR =
+        outcome, waktu, durasi, dan alasan poll paling akhir, lalu
+        waktu dibuat/diubah dan path script, log, dan state. Prompt
+        hook tidak ditampilkan.
       </p>
     ),
     crons: (
       <p>
-        Job terjadwal dari file definisi di ~/workspace/cron.d. JADWAL =
-        ringkasan blok schedule dari definisinya, OWNER = field owner
-        definisi (mis. space:governance atau goal:…; tampil "—" hanya bila
-        definisinya memang tanpa owner), dan jenis eksekusi (agent /
-        space_action) tampil redup di samping jadwal.
+        Detail lengkap job terjadwal dari agent tools cron.list +
+        cron.status + cron.view — bukan scan direktori, jadi cron
+        goal-owned, system, dan heartbeat ikut tampil. Refresh
+        membangunkan agent untuk memperbaruinya, dan HEARTBEAT berkala
+        bisa menyimpan daftar yang sama. JADWAL beserta timezone-nya,
+        OWNER ("system" untuk jadwal platform), EKSEKUSI (kind, mode,
+        timeout, retry), run terakhir dan berikutnya, antre / jalan /
+        gagal beruntun, error run terakhir bila gagal, dan path
+        definisinya. Jumlah run total tidak disediakan tool (riwayat
+        cron.runs terpotong, tanpa total), dan isi task tidak
+        ditampilkan.
       </p>
     ),
     ports: (
@@ -702,20 +739,33 @@ function SectionGuide(props: {
     ),
     skills: (
       <p>
-        Skill yang terindeks dari tiga asal: PLATFORM = /opt/muse/skills
-        (bawaan platform), USER = ~/workspace/custom-skills (buatan
-        sendiri), PROJECT = ~/skills (bundle MUSEAGENT).
+        Skill yang terindeks dari path SKILLS yang tercentang di menu
+        SCAN PATHS (default: USER = ~/skills, PROJECT =
+        ~/workspace/custom-skills, PLATFORM = /opt/muse/skills).
         TAGS berasal dari metadata frontmatter SKILL.md masing-masing
         skill.
       </p>
     ),
     mcp: (
       <p>
-        Connector / MCP server yang terindeks dari dua asal: PLATFORM =
-        /opt/hatch/connectors (bawaan platform), USER =
-        ~/workspace/custom-connectors (buatan sendiri). DETAIL dan DESC
+        Connector / MCP server yang terindeks dari path MCP yang
+        tercentang di menu SCAN PATHS (default: USER =
+        ~/workspace/custom-connectors, PLATFORM = /opt/hatch/connectors).
+        DETAIL dan DESC
         dibaca dari file definisi connector-nya (connector.yaml, atau
         CONNECTOR.md bila yaml tidak ada).
+      </p>
+    ),
+    paths: (
+      <p>
+        Daftar default path yang di-scan host, per kategori (SERVICE,
+        SKILLS, MCP) — tersimpan di scan-paths.json. Centang menentukan
+        path yang dibaca scan; path baru bisa ditambahkan sendiri.
+        CRON dan HOOKS tidak ada di daftar ini karena agent bisa
+        me-list-nya dengan tools-nya sendiri (cron.list / hooks.list):
+        Refresh membangunkan agent untuk itu, dan HEARTBEAT berkala bisa
+        menyimpan daftar yang sama. PORT adalah ss live dan TRASH store
+        platform yang dibaca live.
       </p>
     ),
     files: (
@@ -803,19 +853,26 @@ function SectionGuide(props: {
     ),
     hooks: (
       <p>
-        Menu ini menampilkan snapshot definisi hook — mengaktifkan /
-        menonaktifkan hook dilakukan dari definisinya, bukan dari panel.
-        Klik header kolom untuk mengurutkan; path script yang panjang di
-        tabel dipotong satu baris — klik untuk lihat penuh di overlay.
+        Satu-satunya aksi di menu ini adalah Enable / Disable di kolom
+        ACTION: tombol membangunkan agent, agent menjalankan
+        hooks.enable / hooks.disable, membaca ulang barisnya, dan
+        menyimpan hasil nyata — baris berubah begitu hasil itu masuk,
+        bukan ditebak panel. Satu aksi agent berjalan pada satu waktu.
+        Klik header kolom untuk mengurutkan; path panjang di tabel
+        dipotong — klik untuk lihat penuh di overlay.
       </p>
     ),
     crons: (
       <p>
-        Menu ini menampilkan snapshot definisi cron — mengubah jadwal,
-        owner, atau status enabled dilakukan dari file definisi di
-        ~/workspace/cron.d, lalu jalankan Refresh supaya snapshot baru
-        masuk. Klik header kolom untuk mengurutkan; judul dan jadwal yang
-        panjang di tabel dipotong — klik untuk lihat penuh di overlay.
+        Menu ini hanya menampilkan — tidak ada kolom ACTION. Enable /
+        disable cron dari panel tidak support: runtime menolak mutasi
+        cron dari task Space (“execution has no durable presentation
+        chat owner”), dan delivery chat_id Main yang dikirim eksplisit
+        terbukti tidak menggantikan chat owner itu. Yang berhasil
+        hanya toggle HOOKS, jadi action CRON dihapus; enable / disable
+        cron dilakukan dari chat utama. Klik header kolom untuk
+        mengurutkan; teks panjang di tabel dipotong — klik untuk lihat
+        penuh di overlay.
       </p>
     ),
     ports: (
@@ -842,6 +899,16 @@ function SectionGuide(props: {
         atau "user" menyaring berdasarkan asal. Klik header kolom untuk
         mengurutkan; di tampilan tabel teks panjang dipotong — klik untuk
         lihat penuh di overlay.
+      </p>
+    ),
+    paths: (
+      <p>
+        Hilangkan centang untuk berhenti men-scan sebuah path tanpa
+        menghapusnya dari daftar; ikon × menghapus barisnya. Formulir di
+        bawah tiap kategori menambah path baru (diawali ~/ atau /)
+        beserta asalnya — untuk SERVICE asalnya adalah scope unit
+        (user / system). Perubahan tersimpan saat itu juga dan berlaku
+        pada Refresh berikutnya.
       </p>
     ),
     files: (
@@ -914,12 +981,14 @@ function SectionGuide(props: {
         <>
           <GuideH>PANEL</GuideH>
           <p>
-            Data diperbarui oleh cron terjadwal tiap 30 menit — cron
-            memicu scan snapshot untuk semua section. Tombol Refresh
-            menjalankan scan yang sama sekarang, langsung di host tanpa
-            agent (biasanya selesai dalam hitungan detik), untuk semua
-            section (SERVICE, HOOKS, CRON, PORT, SKILLS, MCP) dan membaca
-            ulang KANBAN — data baru tampil begitu snapshot masuk.
+            Tombol Refresh menjalankan dua jalur: scan host langsung
+            (hitungan detik) untuk SERVICE, PORT, SKILLS, dan MCP dari
+            path yang tercentang di menu SCAN PATHS, lalu membangunkan
+            agent lewat agent task untuk memperbarui CRON dari cron.list
+            dan HOOKS dari hooks.list — menu yang bisa di-list agent
+            tools tidak pernah di-scan dari direktori. HEARTBEAT berkala
+            bisa menyimpan daftar agent yang sama saat itu juga. KANBAN
+            dibaca ulang bersamaan.
             FILE MANAGER pengecualian: ia membaca filesystem langsung,
             bukan snapshot, dan Refresh di tab itu hanya menyegarkan
             daftar folder dan pratinjau.
@@ -1115,6 +1184,7 @@ const SECTIONS: { id: SectionId; label: string; short: string }[] = [
   { id: "ports", label: "PORT", short: "PT" },
   { id: "skills", label: "SKILLS", short: "SK" },
   { id: "mcp", label: "MCP", short: "MC" },
+  { id: "paths", label: "SCAN PATHS", short: "SP" },
   { id: "files", label: "FILE MANAGER", short: "FM" },
   { id: "trash", label: "TRASH", short: "TR" },
 ];
@@ -1140,6 +1210,7 @@ const SECTION_SEARCH: Record<
     placeholder: "cari slug / nama / deskripsi / tag…",
   },
   mcp: { label: "Cari MCP / connector", placeholder: "cari connector…" },
+  paths: null,
   files: { label: "Cari berkas", placeholder: "saring folder ini…" },
   trash: { label: "Cari trash", placeholder: "cari path / status / trash_id…" },
 };
@@ -2905,9 +2976,9 @@ function EmptySnapshot({ what }: { what: string }) {
       style={{ borderRadius: "var(--radius)" }}
     >
       <p className="text-sm text-[var(--dim)]">
-        Belum ada snapshot {what}. Data Governance diperbarui otomatis tiap
-        30 menit oleh cron terjadwal — snapshot berikutnya muncul di sini
-        tanpa perlu scan manual.
+        Belum ada data {what}. Tekan Refresh — scan host membaca path
+        yang tercentang di SCAN PATHS, dan agent memperbarui CRON /
+        HOOKS dari agent tools-nya.
       </p>
     </div>
   );
@@ -3232,6 +3303,158 @@ function HookStatusChip({ enabled }: { enabled: boolean }) {
   );
 }
 
+/* ---- CRON / HOOKS: detail lengkap agent tools. ACTION hanya di HOOKS
+ * (Enable/Disable): tombol membangunkan agent (setAgentEnabled), agent
+ * menjalankan tool-nya, membaca ulang baris, dan menyimpan hasil nyata
+ * — panel tidak menebak keadaan baru. CRON tanpa action: mutasi cron
+ * dari task Space tidak support (runtime menolak, tidak ada durable
+ * presentation chat owner; terbukti 2026-12-14), jadi CRON hanya
+ * ditampilkan dan alasannya dinyatakan di menunya. ---- */
+
+function fmtEpochMs(ms: number | null): string {
+  if (ms == null) return "—";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+const fmtEpochSec = (sec: number | null) =>
+  sec == null ? "—" : fmtEpochMs(sec * 1000);
+
+/** Baris kecil redup di bawah nilai utama sel tabel. */
+function CellSub({ children }: { children: ReactNode }) {
+  return <div className="font-data text-[10px] text-[var(--dim)]">{children}</div>;
+}
+
+function RunStatusText({ status }: { status: string }) {
+  if (!status) return <span className="font-data text-[var(--dim)]">—</span>;
+  const color =
+    status === "succeeded" || status === "silent"
+      ? "var(--go)"
+      : status === "failed" || status === "error" || status === "timeout"
+        ? "var(--stop)"
+        : "var(--accent-ink)";
+  return (
+    <span className="font-data text-[11px] font-bold" style={{ color }}>
+      {status.toUpperCase()}
+    </span>
+  );
+}
+
+/** Banner hasil/pending aksi enable-disable terakhir untuk menu ini. */
+function AgentActionBanner({
+  state,
+  kind,
+  localError,
+}: {
+  state: State;
+  kind: "hook";
+  localError: string;
+}) {
+  const a = state.agentAction?.kind === kind ? state.agentAction : null;
+  return (
+    <>
+      {a && (
+        <p
+          role="status"
+          className="mt-2 border px-3 py-2 text-xs"
+          style={{
+            borderRadius: "var(--radius)",
+            borderColor:
+              a.status === "failed"
+                ? "var(--stop)"
+                : a.status === "pending"
+                  ? "var(--accent)"
+                  : "var(--go)",
+            color: a.status === "failed" ? "var(--stop)" : "var(--text)",
+          }}
+        >
+          {a.status === "pending" ? "⏳ " : ""}
+          {a.message}
+          {a.status === "pending" && (
+            <span className="font-data" style={{ color: "var(--dim)" }}>
+              {" "}
+              [task {a.taskId ?? "—"}
+              {a.taskStatus ? ` · ${a.taskStatus}` : " · diterima runtime"}]
+            </span>
+          )}
+        </p>
+      )}
+      {localError && (
+        <p
+          role="alert"
+          className="mt-2 border px-3 py-2 text-xs"
+          style={{
+            borderRadius: "var(--radius)",
+            borderColor: "var(--stop)",
+            color: "var(--stop)",
+          }}
+        >
+          {localError}
+        </p>
+      )}
+    </>
+  );
+}
+
+function useAgentToggle(state: State) {
+  const queryClient = useQueryClient();
+  const [localError, setLocalError] = useState("");
+  const toggle = useMutation({
+    mutationFn: async (args: {
+      kind: "hook";
+      targetId: string;
+      enabled: boolean;
+    }) => await api.setAgentEnabled(args),
+    onSuccess: (res) => {
+      setLocalError(res.started ? "" : res.message);
+      void queryClient.invalidateQueries({ queryKey: ["gov-state"] });
+    },
+    onError: (e) =>
+      setLocalError(`Gagal: ${e instanceof Error ? e.message : String(e)}`),
+  });
+  const pending =
+    state.agentAction?.status === "pending" ? state.agentAction : null;
+  const button = (opts: {
+    kind: "hook";
+    targetId: string;
+    enabled: boolean;
+  }) => {
+    const verb = opts.enabled ? "Disable" : "Enable";
+    const busyHere =
+      (toggle.isPending && toggle.variables?.targetId === opts.targetId) ||
+      (pending?.kind === opts.kind && pending.targetId === opts.targetId);
+    return (
+      <button
+        type="button"
+        disabled={busyHere || pending !== null || toggle.isPending}
+        onClick={() =>
+          toggle.mutate({
+            kind: opts.kind,
+            targetId: opts.targetId,
+            enabled: !opts.enabled,
+          })
+        }
+        aria-label={`${verb} ${opts.kind} ${opts.targetId}`}
+        title={`${verb} lewat agent tools`}
+        className="border px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+        style={{
+          borderRadius: "var(--radius)",
+          borderColor: opts.enabled ? "var(--stop)" : "var(--go)",
+          color: opts.enabled ? "var(--stop)" : "var(--go)",
+        }}
+      >
+        {busyHere ? "…" : verb}
+      </button>
+    );
+  };
+  return { button, localError };
+}
+
 function HooksSection({
   state,
   tools,
@@ -3241,14 +3464,21 @@ function HooksSection({
 }) {
   const { q, view } = tools;
   const { sort, toggle: toggleSort } = useSortState();
+  const { button: toggleButton, localError } = useAgentToggle(state);
   const filteredHooks = state.hooks.filter(
-    (h) => !q || `${h.hookId} ${h.scriptPath}`.toLowerCase().includes(q.toLowerCase()),
+    (h) =>
+      !q ||
+      `${h.hookId} ${h.scriptPath} ${h.delivery} ${h.lastOutcome} ${h.lastReason} ${h.logPath} ${h.statePath}`
+        .toLowerCase()
+        .includes(q.toLowerCase()),
   );
   const rows = sortRows(filteredHooks, sort, {
     hook: (h) => h.hookId,
     status: (h) => (h.enabled ? 1 : 0),
     poll: (h) => h.pollIntervalSecs,
     delivery: (h) => h.delivery,
+    last: (h) => h.lastRunAtMs,
+    updated: (h) => h.updatedAtMs,
     script: (h) => h.scriptPath,
   });
   const pager = usePagedRows(rows, [q, sort ? `${sort.key}:${sort.dir}` : ""]);
@@ -3257,18 +3487,25 @@ function HooksSection({
   return (
     <div>
       <p className="font-data text-xs text-[var(--dim)]">
-        {rows.length} hook · {enabledCount} enabled
+        {rows.length} hook · {enabledCount} enabled ·{" "}
+        {state.hooks.length - enabledCount} disabled · agent terakhir:{" "}
+        {fmtRefresh(state.agentRefreshedAt)}
       </p>
+      <AgentActionBanner state={state} kind="hook" localError={localError} />
       {view === "table" ? (
         <div className={tableScrollCls}>
-          <table className={tableCompactCls}>
+          <table className="w-full min-w-[1080px] border-collapse">
             <thead>
               <tr className="border-b-2 border-[var(--border)]">
                 <SortTh label="HOOK" sortKey="hook" sort={sort} onToggle={toggleSort} className={thCompact} />
                 <SortTh label="STATUS" sortKey="status" sort={sort} onToggle={toggleSort} className={thCompact} />
-                <SortTh label="POLL" sortKey="poll" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="POLL / TIMEOUT" sortKey="poll" sort={sort} onToggle={toggleSort} className={thCompact} />
                 <SortTh label="DELIVERY" sortKey="delivery" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="POLL TERAKHIR" sortKey="last" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="DIBUAT / DIUBAH" sortKey="updated" sort={sort} onToggle={toggleSort} className={thCompact} />
                 <SortTh label="SCRIPT" sortKey="script" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <th className={thCompact}>LOG / STATE</th>
+                <th className={thCompact}>ACTION</th>
               </tr>
             </thead>
             <tbody>
@@ -3280,15 +3517,42 @@ function HooksSection({
                   </td>
                   <td className={`${tdCompact} font-data`}>
                     {h.pollIntervalSecs != null ? `${h.pollIntervalSecs}s` : "—"}
+                    <CellSub>
+                      timeout {h.scriptTimeoutSecs != null ? `${h.scriptTimeoutSecs}s` : "—"}
+                    </CellSub>
                   </td>
                   <td className={`${tdCompact} font-data`}>{h.delivery || "—"}</td>
-                  <td className={`${tdTrunc} max-w-xs text-[var(--dim)]`}>
+                  <td className={`${tdTrunc} min-w-44 max-w-64`}>
+                    <RunStatusText status={h.lastOutcome} />{" "}
+                    <span className="font-data text-[11px]">{fmtEpochMs(h.lastRunAtMs)}</span>
+                    <CellSub>
+                      {h.lastDurationMs != null ? `${h.lastDurationMs} ms` : "durasi —"}
+                    </CellSub>
+                    {h.lastReason && (
+                      <TruncText text={h.lastReason} label={`Alasan poll terakhir ${h.hookId}`} lines={1} />
+                    )}
+                  </td>
+                  <td className={`${tdCompact} font-data`}>
+                    {fmtEpochMs(h.createdAtMs)}
+                    <CellSub>diubah {fmtEpochMs(h.updatedAtMs)}</CellSub>
+                  </td>
+                  <td className={`${tdTrunc} max-w-56 text-[var(--dim)]`}>
                     <TruncText text={h.scriptPath} label={`Script ${h.hookId}`} lines={1} mono />
+                  </td>
+                  <td className={`${tdTrunc} max-w-56 text-[var(--dim)]`}>
+                    <TruncText text={h.logPath} label={`Log ${h.hookId}`} lines={1} mono />
+                    <TruncText text={h.statePath} label={`State ${h.hookId}`} lines={1} mono />
+                  </td>
+                  <td className={tdCompact}>
+                    {toggleButton({ kind: "hook", targetId: h.hookId, enabled: h.enabled })}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {rows.length === 0 && (
+            <p className="py-6 text-center text-sm text-[var(--dim)]">Tidak ada hook yang cocok.</p>
+          )}
         </div>
       ) : (
         <div className={boardGridCls}>
@@ -3297,12 +3561,18 @@ function HooksSection({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-data font-bold">{h.hookId}</span>
                 <HookStatusChip enabled={h.enabled} />
+                <span className="ml-auto">
+                  {toggleButton({ kind: "hook", targetId: h.hookId, enabled: h.enabled })}
+                </span>
               </div>
-              <div className="font-data mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[var(--dim)]">
-                <span>poll: {h.pollIntervalSecs != null ? `${h.pollIntervalSecs}s` : "—"}</span>
-                <span>delivery: {h.delivery || "—"}</span>
+              <div className="font-data mt-2 grid grid-cols-1 gap-y-1 text-[11px] text-[var(--dim)]">
+                <span>poll: {h.pollIntervalSecs != null ? `${h.pollIntervalSecs}s` : "—"} · timeout: {h.scriptTimeoutSecs != null ? `${h.scriptTimeoutSecs}s` : "—"} · delivery: {h.delivery || "—"}</span>
+                <span>terakhir: {h.lastOutcome || "—"} {fmtEpochMs(h.lastRunAtMs)}{h.lastDurationMs != null ? ` · ${h.lastDurationMs} ms` : ""}{h.lastReason ? ` · ${h.lastReason}` : ""}</span>
+                <span>dibuat: {fmtEpochMs(h.createdAtMs)} · diubah: {fmtEpochMs(h.updatedAtMs)}</span>
+                <span className="break-all">script: {h.scriptPath || "—"}</span>
+                <span className="break-all">log: {h.logPath || "—"}</span>
+                <span className="break-all">state: {h.statePath || "—"}</span>
               </div>
-              <p className="font-data mt-2 break-all text-[11px] text-[var(--dim)]">{h.scriptPath}</p>
             </div>
           ))}
           {rows.length === 0 && (
@@ -3340,7 +3610,7 @@ function CronSection({
   const filteredCrons = state.crons.filter(
     (c) =>
       !q ||
-      `${c.cronId} ${c.title} ${c.schedule} ${c.owner} ${c.executionKind}`
+      `${c.cronId} ${c.title} ${c.schedule} ${c.owner} ${c.executionKind} ${c.mode} ${c.timezone} ${c.lastStatus} ${c.definitionPath} ${c.isSystem ? "system" : ""} ${c.isHeartbeat ? "heartbeat" : ""}`
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
@@ -3350,19 +3620,32 @@ function CronSection({
     schedule: (c) => c.schedule,
     status: (c) => (c.enabled ? 1 : 0),
     owner: (c) => c.owner,
+    execution: (c) => c.executionKind,
+    last: (c) => c.lastRunAtUtc,
+    next: (c) => c.nextRunAtUtc,
+    failures: (c) => c.consecutiveFailures,
   });
   const pager = usePagedRows(rows, [q, sort ? `${sort.key}:${sort.dir}` : ""]);
   if (state.crons.length === 0) return <EmptySnapshot what="cron" />;
   const enabledCount = state.crons.filter((c) => c.enabled).length;
+  const systemCount = state.crons.filter((c) => c.isSystem).length;
   return (
     <div>
       <p className="font-data text-xs text-[var(--dim)]">
         {rows.length} dari {state.crons.length} cron · {enabledCount} enabled ·{" "}
-        {state.crons.length - enabledCount} disabled
+        {state.crons.length - enabledCount} disabled · {systemCount} system
+        · agent terakhir:{" "}
+        {fmtRefresh(state.agentRefreshedAt)}
+      </p>
+      <p className="mt-1 text-xs text-[var(--dim)]">
+        Tanpa ACTION: enable / disable cron tidak support dari panel —
+        runtime menolak mutasi cron dari task Space (tidak ada durable
+        presentation chat owner). Toggle cron dari chat utama; yang
+        bisa di-toggle di panel hanya HOOKS.
       </p>
       {view === "table" ? (
         <div className={tableScrollCls}>
-          <table className={tableCompactCls}>
+          <table className="w-full min-w-[1260px] border-collapse">
             <thead>
               <tr className="border-b-2 border-[var(--border)]">
                 <SortTh label="ID" sortKey="cron" sort={sort} onToggle={toggleSort} className={thCompact} />
@@ -3370,31 +3653,86 @@ function CronSection({
                 <SortTh label="JADWAL" sortKey="schedule" sort={sort} onToggle={toggleSort} className={thCompact} />
                 <SortTh label="STATUS" sortKey="status" sort={sort} onToggle={toggleSort} className={thCompact} />
                 <SortTh label="OWNER" sortKey="owner" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="EKSEKUSI" sortKey="execution" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="RUN TERAKHIR" sortKey="last" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="RUN BERIKUTNYA" sortKey="next" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <SortTh label="ANTRE / JALAN / GAGAL" sortKey="failures" sort={sort} onToggle={toggleSort} className={thCompact} />
+                <th className={thCompact}>ERROR / BLOCKED</th>
+                <th className={thCompact}>PATH DEFINISI</th>
               </tr>
             </thead>
             <tbody>
               {pager.paged.map((c) => (
                 <tr key={c.id} className="border-b border-[var(--border)]">
-                  <td className={`${tdCompact} font-data font-semibold`}>{c.cronId}</td>
-                  <td className={`${tdTrunc} min-w-40 max-w-72 text-[var(--dim)]`}>
+                  <td className={`${tdCompact} font-data font-semibold`}>
+                    {c.cronId}
+                    {(c.isSystem || c.isHeartbeat || c.safetyStopped) && (
+                      <CellSub>
+                        {[
+                          c.isSystem ? "SYSTEM" : "",
+                          c.isHeartbeat ? "HEARTBEAT" : "",
+                          c.safetyStopped ? "SAFETY-STOPPED" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </CellSub>
+                    )}
+                  </td>
+                  <td className={`${tdTrunc} min-w-36 max-w-60 text-[var(--dim)]`}>
                     <TruncText text={c.title} label={`Title cron ${c.cronId}`} lines={2} />
                   </td>
-                  <td className={`${tdTrunc} max-w-72 font-data`}>
-                    <TruncText
-                      text={c.schedule}
-                      label={`Jadwal cron ${c.cronId}`}
-                      lines={1}
-                      mono
-                    />
-                    {c.executionKind && (
-                      <span className="text-[var(--dim)]"> · {c.executionKind}</span>
-                    )}
+                  <td className={`${tdTrunc} min-w-40 max-w-56 font-data`}>
+                    <TruncText text={c.schedule} label={`Jadwal cron ${c.cronId}`} lines={1} mono />
+                    <CellSub>
+                      {c.scheduleKind || "—"} · {c.timezone || "timezone —"}
+                    </CellSub>
                   </td>
                   <td className={tdCompact}>
                     <HookStatusChip enabled={c.enabled} />
                   </td>
-                  <td className={`${tdCompact} font-data text-[var(--dim)]`}>
-                    {c.owner || "—"}
+                  <td className={`${tdTrunc} max-w-48 font-data text-[var(--dim)]`}>
+                    <TruncText text={c.owner} label={`Owner cron ${c.cronId}`} lines={1} mono />
+                  </td>
+                  <td className={`${tdCompact} font-data`}>
+                    {c.executionKind || "—"}
+                    <CellSub>
+                      mode {c.mode || "—"} · timeout{" "}
+                      {c.timeoutSecs != null ? `${c.timeoutSecs}s` : "—"}
+                    </CellSub>
+                    <CellSub>
+                      retry {c.retryMax ?? "—"}
+                      {c.retryOnFailure === null
+                        ? ""
+                        : c.retryOnFailure
+                          ? " · on-failure"
+                          : " · no-retry"}
+                    </CellSub>
+                  </td>
+                  <td className={`${tdCompact} font-data`}>
+                    <RunStatusText status={c.lastStatus} /> {fmtEpochSec(c.lastRunAtUtc)}
+                    <CellSub>sukses {fmtEpochSec(c.lastSuccessAtUtc)}</CellSub>
+                  </td>
+                  <td className={`${tdCompact} font-data`}>{fmtEpochSec(c.nextRunAtUtc)}</td>
+                  <td className={`${tdCompact} font-data`}>
+                    {c.queuedRuns ?? "—"} / {c.runningRuns ?? "—"} /{" "}
+                    <span
+                      style={{
+                        color:
+                          (c.consecutiveFailures ?? 0) > 0 ? "var(--stop)" : undefined,
+                      }}
+                    >
+                      {c.consecutiveFailures ?? "—"}
+                    </span>
+                  </td>
+                  <td className={`${tdTrunc} max-w-56 text-[var(--dim)]`}>
+                    <TruncText
+                      text={c.lastError || c.blocked}
+                      label={`Error cron ${c.cronId}`}
+                      lines={2}
+                    />
+                  </td>
+                  <td className={`${tdTrunc} max-w-56 text-[var(--dim)]`}>
+                    <TruncText text={c.definitionPath} label={`Path definisi ${c.cronId}`} lines={1} mono />
                   </td>
                 </tr>
               ))}
@@ -3414,9 +3752,13 @@ function CronSection({
               </div>
               {c.title && <p className="mt-1 text-sm text-[var(--dim)]">{c.title}</p>}
               <div className="font-data mt-2 grid grid-cols-1 gap-y-1 text-[11px] text-[var(--dim)]">
-                <span>jadwal: {c.schedule || "—"}</span>
-                <span>owner: {c.owner || "—"}</span>
-                {c.executionKind && <span>eksekusi: {c.executionKind}</span>}
+                <span>jadwal: {c.schedule || "—"} · {c.timezone || "—"}</span>
+                <span>owner: {c.owner || "—"}{c.isSystem ? " · SYSTEM" : ""}{c.isHeartbeat ? " · HEARTBEAT" : ""}{c.safetyStopped ? " · SAFETY-STOPPED" : ""}</span>
+                <span>eksekusi: {c.executionKind || "—"} · mode {c.mode || "—"} · timeout {c.timeoutSecs != null ? `${c.timeoutSecs}s` : "—"} · retry {c.retryMax ?? "—"}</span>
+                <span>terakhir: {c.lastStatus || "—"} {fmtEpochSec(c.lastRunAtUtc)} · sukses {fmtEpochSec(c.lastSuccessAtUtc)}</span>
+                <span>berikutnya: {fmtEpochSec(c.nextRunAtUtc)} · antre {c.queuedRuns ?? "—"} · jalan {c.runningRuns ?? "—"} · gagal beruntun {c.consecutiveFailures ?? "—"}</span>
+                {(c.lastError || c.blocked) && <span>error: {c.lastError || c.blocked}</span>}
+                <span className="break-all">path: {c.definitionPath || "—"}</span>
               </div>
             </div>
           ))}
@@ -3606,13 +3948,13 @@ function SkillsSection({
   const platformCount = state.skills.filter((s) => s.origin === "platform").length;
   const userCount = state.skills.filter((s) => s.origin === "user").length;
   const projectCount = state.skills.filter((s) => s.origin === "project").length;
-  /** PLATFORM = /opt/muse/skills; USER = ~/workspace/custom-skills; PROJECT = ~/skills. */
+  /** Asal dari baris checklist SCAN PATHS (default user ~/skills, project ~/workspace/custom-skills, platform /opt/muse/skills). */
   const originBadge = (s: State["skills"][number]) =>
     s.origin === "platform" ? (
       <span
         className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
         style={{ borderRadius: 3, borderColor: "var(--info)", color: "var(--info)" }}
-        title="Skill platform — /opt/muse/skills"
+        title="Skill platform — path platform di SCAN PATHS"
       >
         PLATFORM
       </span>
@@ -3620,7 +3962,7 @@ function SkillsSection({
       <span
         className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
         style={{ borderRadius: 3, borderColor: "var(--go)", color: "var(--go)" }}
-        title="Skill project — ~/skills (bundle MUSEAGENT)"
+        title="Skill project — path project di SCAN PATHS"
       >
         PROJECT
       </span>
@@ -3628,7 +3970,7 @@ function SkillsSection({
       <span
         className="font-data inline-block border px-1.5 py-0.5 text-[10px] font-bold"
         style={{ borderRadius: 3, borderColor: "var(--accent)", color: "var(--accent-ink)" }}
-        title="Skill user — ~/workspace/custom-skills"
+        title="Skill user — path user di SCAN PATHS"
       >
         USER
       </span>
@@ -4312,6 +4654,298 @@ function TrashDeleteConfirm(props: {
 
 /* ---------------- Shell ---------------- */
 
+/* ---------------- SCAN PATHS — checklist path default ----------------
+ * Operator, 2026-12-14: scan tidak lagi hardcode path. Menu ini adalah
+ * daftar default-nya (scan-paths.json): user mencentang / melepas
+ * centang dan menambahkan path baru per kategori. Menu yang bisa
+ * di-list agent tools (CRON = cron.list, HOOKS = hooks.list) sengaja
+ * bukan checklist — Refresh membangunkan agent untuk itu, HEARTBEAT
+ * berkala bisa menyimpan daftar yang sama. */
+
+type ScanPaths = ApiResponse<typeof api, "getScanPaths">["paths"];
+type ScanPathCategory = keyof ScanPaths;
+type ScanPathRow = { path: string; origin: string; enabled: boolean };
+
+const SCAN_PATH_CATEGORIES: {
+  id: ScanPathCategory;
+  label: string;
+  hint: string;
+  origins: { value: string; label: string }[];
+}[] = [
+  {
+    id: "services",
+    label: "SERVICE",
+    hint: "direktori file unit systemd · asal = scope unit",
+    origins: [
+      { value: "user", label: "user" },
+      { value: "system", label: "system" },
+    ],
+  },
+  {
+    id: "skills",
+    label: "SKILLS",
+    hint: "direktori berisi folder skill (SKILL.md)",
+    origins: [
+      { value: "user", label: "user" },
+      { value: "project", label: "project" },
+      { value: "platform", label: "platform" },
+    ],
+  },
+  {
+    id: "mcp",
+    label: "MCP",
+    hint: "direktori connector (connector.yaml / CONNECTOR.md)",
+    origins: [
+      { value: "user", label: "user" },
+      { value: "platform", label: "platform" },
+    ],
+  },
+];
+
+function ScanPathGroup(props: {
+  category: (typeof SCAN_PATH_CATEGORIES)[number];
+  rows: ScanPathRow[];
+  busy: boolean;
+  onChange: (rows: ScanPathRow[]) => void;
+}) {
+  const { category, rows } = props;
+  const [newPath, setNewPath] = useState("");
+  const [newOrigin, setNewOrigin] = useState(category.origins[0]?.value ?? "user");
+  const [formError, setFormError] = useState("");
+  const add = () => {
+    const path = newPath.trim();
+    if (!path) {
+      setFormError("Isi path-nya dulu.");
+      return;
+    }
+    if (path !== "~" && !path.startsWith("~/") && !path.startsWith("/")) {
+      setFormError("Path harus diawali ~/ atau /.");
+      return;
+    }
+    if (rows.some((r) => r.path === path)) {
+      setFormError("Path itu sudah ada di daftar ini.");
+      return;
+    }
+    setFormError("");
+    setNewPath("");
+    props.onChange([...rows, { path, origin: newOrigin, enabled: true }]);
+  };
+  return (
+    <section
+      className="border border-[var(--border)] bg-[var(--surface)]"
+      style={{ borderRadius: "var(--radius)" }}
+      aria-label={`Path ${category.label}`}
+    >
+      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-[var(--border)] px-3 py-2">
+        <h2 className="font-data text-sm font-bold tracking-wide">{category.label}</h2>
+        <span className="text-xs text-[var(--dim)]">{category.hint}</span>
+        <span className="font-data ml-auto text-[11px] text-[var(--dim)]">
+          {rows.filter((r) => r.enabled).length}/{rows.length} aktif
+        </span>
+      </header>
+      <ul>
+        {rows.map((row) => (
+          <li
+            key={row.path}
+            className="flex items-center gap-3 border-b border-[var(--border)] px-3 py-2 last:border-b-0"
+          >
+            <input
+              type="checkbox"
+              checked={row.enabled}
+              disabled={props.busy}
+              aria-label={`Scan ${row.path}`}
+              onChange={(e) =>
+                props.onChange(
+                  rows.map((r) =>
+                    r.path === row.path ? { ...r, enabled: e.target.checked } : r,
+                  ),
+                )
+              }
+            />
+            <span
+              className={`font-data min-w-0 flex-1 truncate text-[13px] ${
+                row.enabled ? "" : "text-[var(--dim)] line-through"
+              }`}
+              title={row.path}
+            >
+              {row.path}
+            </span>
+            <span
+              className="font-data shrink-0 border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--dim)]"
+              style={{ borderRadius: 3 }}
+            >
+              {row.origin}
+            </span>
+            <button
+              type="button"
+              disabled={props.busy}
+              aria-label={`Hapus path ${row.path}`}
+              title="Hapus dari daftar"
+              onClick={() => props.onChange(rows.filter((r) => r.path !== row.path))}
+              className="flex shrink-0 items-center justify-center px-1.5 py-1 text-[var(--dim)] hover:text-[var(--stop)] disabled:opacity-40"
+            >
+              <X size={14} strokeWidth={2.2} aria-hidden />
+            </button>
+          </li>
+        ))}
+        {rows.length === 0 && (
+          <li className="px-3 py-3 text-xs text-[var(--dim)]">
+            Tidak ada path — kategori ini tidak di-scan sampai ada path
+            yang ditambahkan.
+          </li>
+        )}
+      </ul>
+      <form
+        className="flex flex-wrap items-center gap-2 px-3 py-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <input
+          {...FIELDS.saveScanPaths.paths.skills.path}
+          aria-label={`Path baru ${category.label}`}
+          className="font-data min-w-0 flex-1 border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[13px]"
+          style={{ borderRadius: "var(--radius)" }}
+          placeholder="~/path/baru atau /path/baru"
+          value={newPath}
+          onChange={(e) => setNewPath(e.target.value)}
+        />
+        <select
+          aria-label={`Asal path baru ${category.label}`}
+          className="border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-[13px]"
+          style={{ borderRadius: "var(--radius)" }}
+          value={newOrigin}
+          onChange={(e) => setNewOrigin(e.target.value)}
+        >
+          {category.origins.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="submit"
+          disabled={props.busy}
+          className="border border-[var(--accent)] px-3 py-1.5 text-[13px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+          style={{ borderRadius: "var(--radius)" }}
+        >
+          Tambah
+        </button>
+        {formError && (
+          <p role="alert" className="w-full text-xs text-[var(--stop)]">
+            {formError}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+
+function ScanPathsSection(props: { agentRefreshedAt: string | null }) {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["gov-scan-paths"],
+    queryFn: () => api.getScanPaths({}),
+  });
+  const [notice, setNotice] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const save = useMutation({
+    mutationFn: async (paths: ScanPaths) => await api.saveScanPaths({ paths }),
+    onSuccess: (res) => {
+      queryClient.setQueryData(["gov-scan-paths"], res);
+      setSaveError("");
+      setNotice("Checklist tersimpan — berlaku pada Refresh berikutnya.");
+    },
+    onError: (e) => {
+      setNotice("");
+      setSaveError(e instanceof Error ? e.message : String(e));
+      void query.refetch();
+    },
+  });
+  if (query.isPending)
+    return <p className="py-10 text-center text-sm text-[var(--dim)]">Memuat…</p>;
+  if (query.error || !query.data)
+    return (
+      <p className="py-10 text-center text-sm text-[var(--stop)]">
+        Checklist path gagal dimuat. Coba lagi sebentar.
+      </p>
+    );
+  const paths = query.data.paths;
+  const change = (id: ScanPathCategory, rows: ScanPathRow[]) =>
+    save.mutate({ ...paths, [id]: rows } as ScanPaths);
+  const agentRows: { label: string; source: string }[] = [
+    { label: "CRON", source: "cron.list — agent task saat Refresh, atau HEARTBEAT" },
+    { label: "HOOKS", source: "hooks.list — agent task saat Refresh, atau HEARTBEAT" },
+    { label: "PORT", source: "ss -tulnp live saat scan" },
+    { label: "TRASH", source: "store trash platform, dibaca live" },
+  ];
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+      <p className="font-data text-xs text-[var(--dim)]">
+        daftar default di {query.data.file} · yang tercentang saja yang
+        di-scan
+      </p>
+      {notice && (
+        <p
+          role="status"
+          className="border border-[var(--go)] px-3 py-2 text-xs text-[var(--go)]"
+          style={{ borderRadius: "var(--radius)" }}
+        >
+          {notice}
+        </p>
+      )}
+      {saveError && (
+        <p
+          role="alert"
+          className="border border-[var(--stop)] px-3 py-2 text-xs text-[var(--stop)]"
+          style={{ borderRadius: "var(--radius)" }}
+        >
+          {saveError}
+        </p>
+      )}
+      {SCAN_PATH_CATEGORIES.map((category) => (
+        <ScanPathGroup
+          key={category.id}
+          category={category}
+          rows={paths[category.id]}
+          busy={save.isPending}
+          onChange={(rows) => change(category.id, rows)}
+        />
+      ))}
+      <section
+        className="border border-[var(--border)] bg-[var(--surface)]"
+        style={{ borderRadius: "var(--radius)" }}
+        aria-label="Sumber di luar checklist"
+      >
+        <header className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-[var(--border)] px-3 py-2">
+          <h2 className="font-data text-sm font-bold tracking-wide">
+            AGENT TOOLS &amp; LIVE
+          </h2>
+          <span className="font-data ml-auto text-[11px] text-[var(--dim)]">
+            agent terakhir: {fmtRefresh(props.agentRefreshedAt)}
+          </span>
+        </header>
+        <ul>
+          {agentRows.map((r) => (
+            <li
+              key={r.label}
+              className="flex flex-wrap items-baseline gap-x-3 border-b border-[var(--border)] px-3 py-2 last:border-b-0"
+            >
+              <span className="font-data w-16 shrink-0 text-[13px] font-semibold">
+                {r.label}
+              </span>
+              <span className="min-w-0 flex-1 text-xs text-[var(--dim)]">
+                {r.source}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const [section, setSection] = useState<SectionId>("approvals");
@@ -4333,6 +4967,7 @@ export function App() {
     ports: { q: "", view: "table" },
     skills: { q: "", view: "board" },
     mcp: { q: "", view: "board" },
+    paths: { q: "", view: "table" },
     files: { q: "", view: "table" },
     trash: { q: "", view: "table" },
   });
@@ -4369,6 +5004,11 @@ export function App() {
   const state = useQuery({
     queryKey: ["gov-state"],
     queryFn: () => api.getState({}),
+    // A pending HOOKS enable/disable lands when the woken agent
+    // saves its result — poll until then (invalidate push usually
+    // beats the poll; this is the safety net).
+    refetchInterval: (query) =>
+      query.state.data?.agentAction?.status === "pending" ? 3000 : false,
   });
 
   // Refresh = scan baru untuk SELURUH panel, dijalankan LANGSUNG oleh
@@ -4451,7 +5091,7 @@ export function App() {
     if (landed) {
       finishScan(
         "done",
-        `Snapshot baru masuk: ${fmtRefresh(d.refreshedAt)} — semua section menampilkan data terbaru.`,
+        `Snapshot host masuk: ${fmtRefresh(d.refreshedAt)}. CRON dan HOOKS diperbarui agent dari cron.list / hooks.list di latar — tampil begitu agent menyimpannya.`,
       );
     }
   }, [state.data, scanPhase, finishScan]);
@@ -4507,6 +5147,7 @@ export function App() {
     ports: data ? data.ports.length : null,
     skills: data ? data.skills.length : null,
     mcp: data ? data.mcpServers.length : null,
+    paths: null,
     files: null,
     // Badge TRASH = entri aktif (yang masih bisa di-restore), bukan
     // total termasuk husk restored/expired.
@@ -4609,7 +5250,7 @@ export function App() {
                   }
                 : null
             }
-            view={section === "files" ? null : activeTools.view}
+            view={section === "files" || section === "paths" ? null : activeTools.view}
             onViewChange={activeTools.onViewChange}
             extraTools={
               section === "files" ? (
@@ -4780,6 +5421,9 @@ export function App() {
                 showHidden={fmShowHidden}
               />
             </div>
+            {section === "paths" && (
+              <ScanPathsSection agentRefreshedAt={data?.agentRefreshedAt ?? null} />
+            )}
             {data && section === "trash" && <TrashSection state={data} tools={activeTools} />}
           </div>
 

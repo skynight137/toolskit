@@ -25,7 +25,14 @@ TOUR_VENV="${TOUR_VENV:-$TOUR_HOME/venv}"
 
 tour_venv_ok() {
   local py="$TOUR_VENV/bin/python"
-  [[ -x "$py" ]] && "$py" -c 'import playwright' 2>/dev/null
+  # Version must match the pin: importable-but-old is NOT ok, or a pin
+  # bump never rolls out to a box that already has a venv (found
+  # 2026-12-14: live venv stayed playwright 1.65.1 after the 1.66.0
+  # bump because this check only proved importability).
+  [[ -x "$py" ]] && "$py" -c '
+import importlib.metadata, sys
+sys.exit(0 if importlib.metadata.version("playwright") == sys.argv[1] else 1)
+' "$TOUR_PLAYWRIGHT_VERSION" 2>/dev/null
 }
 
 # Lane-start preflight for the venv step. Creating the venv needs uv

@@ -10,6 +10,14 @@ Each entry below names its commit hash; backfilled 2026-12-09 from
 
 ## 2026-12-14
 
+- `(this commit)` — tour-venv lane: `tour_venv_ok` now checks the
+  installed playwright version against `TOUR_PLAYWRIGHT_VERSION`
+  (importable-but-old no longer counts as ok, so pin bumps roll out
+  to existing venvs); `tests/tool-setup-muse.sh` unsets live-pointing
+  tool env vars (OLLAMA_INSTALL_DIR etc.) so scratch lanes cannot
+  install over the live tool via big-env precedence. Both found
+  during the 2026-12-14 weekly pin rollout on muse-hop.
+
 - `(this commit)` — toolchain pins (weekly check): uv 0.13.15,
   ollama 0.40.22, claude 2.1.346, rclone 1.76.1, ffmpeg
   N-129944-ge061d2c014 (autobuild-2026-12-13-12-49), cloudflared

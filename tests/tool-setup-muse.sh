@@ -47,6 +47,14 @@ export XDG_STATE_HOME="$MUSE_ROOT/.local/state"
 export XDG_BIN_HOME="$MUSE_ROOT/.local/bin"
 export MUSE_ENV_FILE="$MUSE_ROOT/env.sh"
 export PATH="$XDG_BIN_HOME:$PATH"
+# Tool env vars the live shell exports (record_tool_env_vars writes them
+# to ~/.bashrc) point at the LIVE install and win over the scratch XDG
+# roots by big-env precedence — unset them or a scratch lane installs
+# over the live tool (found 2026-12-14: scratch ollama lane replaced
+# the live ollama via leaked OLLAMA_INSTALL_DIR/OLLAMA_MODELS).
+unset OLLAMA_INSTALL_DIR OLLAMA_MODELS TOUR_HOME TOUR_VENV \
+  TOR_HOME TOR_BIN_DIR MOLI_HOME HERMES_HOME HERMES_CHROME_STATE \
+  JAVA_HOME ANDROID_HOME ANDROID_SDK_ROOT
 
 echo "== install: install.sh --machine muse $flag (root: $MUSE_ROOT) =="
 if ! ${TIMEOUT_BIN:+$TIMEOUT_BIN "${TOOL_TIMEOUT:-1200}"} bash "$setup_sh" --machine muse "$flag" </dev/null >"$log" 2>&1; then

@@ -76,7 +76,7 @@ doctor() {
   check_tool "Java" java --version "${JAVA_MAJOR:+ $JAVA_MAJOR.}"
   check_tool "Android SDK (adb)" adb
   check_tool "uv" uv --version "${UV_VERSION:+uv $UV_VERSION}"
-  check_tool "Node" node --version "${NODE_MAJOR:+v$NODE_MAJOR.}"
+  check_tool "Node" node --version "v${NODE_VERSION}"
   check_tool "npm" npm
   check_tool "OpenCode" "$XDG_BIN_HOME/opencode" --version "$OPENCODE_VERSION"
   check_tool "Ollama" ollama --version "$OLLAMA_VERSION"

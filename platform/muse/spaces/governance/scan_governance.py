@@ -4,9 +4,20 @@ import os, re, json, glob, subprocess
 # Versioning (rule 2026-12-09, operator): bump SCAN_VERSION on every
 # change; see CHANGELOG.md. 1.0.0 = versioning starts here (trash section
 # + project-skills counting included).
-SCAN_VERSION = "1.0.2"
+SCAN_VERSION = "1.0.3"
 
 HOME = os.path.expanduser("~")
+# Scan path checklist (Xi 2026-12-14): defaults in scan-paths.json next to
+# this script; user checks/unchecks/adds paths there (menu UI edits it).
+# Agent-tool lists (cron.list) are refreshed via agent-task, not scanned.
+def _scan_paths(kind, defaults):
+    try:
+        cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scan-paths.json")))
+        return {e["origin"]: os.path.expanduser(e["path"]) for e in cfg.get(kind, []) if e.get("enabled", True)}
+    except Exception:
+        return defaults
+_SKILL_ROOTS = _scan_paths("skills", {"user": os.path.join(HOME, "skills"),
+    "project": os.path.join(HOME, "workspace/custom-skills"), "platform": "/opt/muse/skills"})
 errors = []
 
 def run(cmd):
@@ -232,7 +243,7 @@ def parse_fm_fields(fm):
 skills = []
 # User skills live at $MUSE_SKILLS (canonical $MUSE_HOME/skills, moved
 # from workspace/custom-skills 2026-12-10); fall back to ~/skills.
-uroot = os.environ.get("MUSE_SKILLS") or os.path.join(HOME, "skills")
+uroot = os.environ.get("MUSE_SKILLS") or _SKILL_ROOTS.get("user", os.path.join(HOME, "skills"))
 if os.path.isdir(uroot):
     for d in sorted(os.listdir(uroot)):
         p = os.path.join(uroot, d, "SKILL.md")
@@ -259,12 +270,12 @@ if os.path.isdir(uroot):
 else:
     errors.append(f"user skills dir unreadable: {uroot}")
 
-# npx-installed external skills live in workspace/.agents/skills (installed
-# 2026-12-03, live-only by user order, never promoted to the repo). Same
+# Project-level skills live in workspace/custom-skills (moved from
+# workspace/.agents/skills 2026-12-14 by user order, platform-indexed). Same
 # frontmatter parse as custom-skills; dedup by slug (api-and-interface-design
 # exists in both trees).
 seen_slugs = {s["slug"] for s in skills}
-aroot = os.path.join(HOME, "workspace/.agents/skills")
+aroot = _SKILL_ROOTS.get("project", os.path.join(HOME, "workspace/custom-skills"))
 if os.path.isdir(aroot):
     for d in sorted(os.listdir(aroot)):
         if d in seen_slugs or d in SKIP:
@@ -292,7 +303,7 @@ if os.path.isdir(aroot):
 else:
     errors.append(f"agents skills dir unreadable: {aroot}")
 
-proot = "/opt/muse/skills"
+proot = _SKILL_ROOTS.get("platform", "/opt/muse/skills")
 if os.path.isdir(proot):
     for d in sorted(os.listdir(proot)):
         p = os.path.join(proot, d, "SKILL.md")

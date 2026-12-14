@@ -6,6 +6,9 @@
 # Version / URL config ──────────────────────────────────────────────────────
 JAVA_MAJOR="${JAVA_MAJOR:-25}"
 NODE_MAJOR="26"
+# Node: pinned exact release (security bump 2026-12-14, 26.15.0);
+# lane installs this version, doctor fails on skew. Move pin here only.
+NODE_VERSION="26.15.0"
 ANDROID_PLATFORM="android-37.0"
 ANDROID_BUILD_TOOLS="37.0.0"
 CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"

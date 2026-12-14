@@ -22,7 +22,7 @@ install_node() {
     aarch64|arm64)  arch="arm64" ;;
     *)              die "Node: unsupported arch $(uname -m)" ;;
   esac
-  local idx="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x/"
+  local idx="https://nodejs.org/dist/v${NODE_VERSION}/"
   local tar
   tar=$(curl -fsSL "$idx" | grep -oE "node-v[0-9]+\.[0-9]+\.[0-9]+-${os}-${arch}\.tar\.xz" | head -1)
   [[ -n "$tar" ]] || die "Could not resolve Node.js tarball from $idx"

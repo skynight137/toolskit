@@ -8,6 +8,20 @@ changed. Artifact versions: Governance Space `GOV_VERSION`
 Each entry below names its commit hash; backfilled 2026-12-09 from
 `git log`. Earlier history lives in `git log`, not invented here.
 
+## 2026-12-14
+
+- `(this commit)` — toolchain pins (weekly check): uv 0.13.15,
+  ollama 0.40.22, claude 2.1.346, rclone 1.76.1, ffmpeg
+  N-129944-ge061d2c014 (autobuild-2026-12-13-12-49), cloudflared
+  2026.12.0, tailscale 1.106.5, playwright (tour venv) 1.66.0,
+  moli 1.1.31, podman-static 6.2.1, tor expert bundle 16.0.4
+  (tor 0.4.9.18); size+SHA256 pins refreshed from the official
+  downloads where the lane carries them (cloudflared, podman, tor).
+  Held for operator decision, not bumped: opencode 1.19.6 → 2.5.1
+  (v1 line ended 2026-11-17), android platform/build-tools
+  37 → 38 + cmdline-tools 11076708 → 17093898, hermes (unpinned,
+  installed 0.23.2 vs upstream v1.0.3).
+
 ## 2026-12-12
 
 - `(this commit)` — docs/lifecycle (gap-audit batch 4): README

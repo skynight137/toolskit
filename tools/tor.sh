@@ -41,7 +41,7 @@
 # path (re-extracts the bundle, regenerates torrc + shims, keeps data/).
 #
 # The release is the Tor Project's expert bundle, versioned by the Tor
-# Browser release it ships in (16.0.1 ships tor 0.4.9.16 — the version
+# Browser release it ships in (16.0.4 ships tor 0.4.9.18 — the version
 # proven on muse-hop). The archive publishes no .sha256 sidecar (only .asc
 # signatures), so the size + SHA256 pins below were computed from the
 # official downloads when the pin was made. They move WITH
@@ -49,9 +49,9 @@
 # install dies on the size check, loudly, by design.
 
 # Version pin (Tor Browser release; the expert bundle is versioned by it).
-TOR_BROWSER_VERSION="16.0.1"
+TOR_BROWSER_VERSION="16.0.4"
 TOR_RELEASE_BASE="https://archive.torproject.org/tor-package-archive/torbrowser"
-TOR_VERSION="0.4.9.16"
+TOR_VERSION="0.4.9.18"
 
 # Tool home (persistent) + bin dir (on PATH under both profiles).
 # TOR_BIN_DIR defaults to XDG_BIN_HOME when set (repl) and to ~/.local/bin
@@ -74,15 +74,15 @@ tor_asset_name() {
 # Pinned size (bytes) + SHA256 of the official $TOR_BROWSER_VERSION asset.
 tor_asset_size() {
   case "$(uname -m)" in
-    x86_64|amd64)   echo "33731966" ;;
-    aarch64|arm64)  echo "33412005" ;;
+    x86_64|amd64)   echo "33873831" ;;
+    aarch64|arm64)  echo "33545090" ;;
     *)              die "tor: unsupported arch $(uname -m)" ;;
   esac
 }
 tor_asset_sha256() {
   case "$(uname -m)" in
-    x86_64|amd64)   echo "7039cb16060ab22e669852e55774d894b55f25ea8bd0ab7194d3478429a58725" ;;
-    aarch64|arm64)  echo "67040520d44c87ccaaf5aa7df0dc1ff122eb938dbb600ae7722e8b6b75282a4b" ;;
+    x86_64|amd64)   echo "a5ac5838df392c793e98170ff86b4de01d85e9ac11a6471e5c8b6b60c83fc6c7" ;;
+    aarch64|arm64)  echo "e0d3c391e5e94a9052e2a88c3d37548923b6f4a1b6011645d399a0ee7932ce98" ;;
     *)              die "tor: unsupported arch $(uname -m)" ;;
   esac
 }

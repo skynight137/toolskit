@@ -50,14 +50,37 @@ TS_BIN="${TS_BIN:-tailscale}"
 args=()
 [[ -n "${TS_SOCKET:-}" ]] && args+=(--socket="$TS_SOCKET")
 status="$("$TS_BIN" "${args[@]}" status 2>&1 | head -1 || true)"
-[[ "$status" == "Logged out." ]] || exit 0
-[[ -n "${TS_AUTHKEY:-}" ]] || { echo "tailscale-relogin: Logged out but no TS_AUTHKEY in the env file" >&2; exit 1; }
+# Act on Logged out AND on a persisted Not connected / NeedsLogin
+# backend (observed 2026-12-14: daemon up, "Not connected" >90s,
+# old check no-opped). Transient Starting/NoState still no-op.
+json="$("$TS_BIN" "${args[@]}" status --json 2>/dev/null || true)"
+backend="$(printf '%s' "$json" | sed -n 's/.*"BackendState": *"\([^"]*\)".*/\1/p' | head -1)"
+# 2026-12-14 13:41 redeploy: BackendState=Running, Self Online=false,
+# 0 peers, machineAuthorized=false + AuthURL issued — script no-opped.
+# A non-empty AuthURL is definitive: node needs (re)authentication.
+authurl="$(printf '%s' "$json" | sed -n 's/.*"AuthURL": *"\([^"]*\)".*/\1/p' | head -1)"
+case "$status|$backend" in
+  "Logged out."*|*"|NeedsLogin"|"Not connected."*|*"|Stopped") ;;
+  *) [[ -n "$authurl" ]] || exit 0 ;;
+esac
+[[ -n "${TS_AUTHKEY:-}" ]] || { echo "tailscale-relogin: $status ($backend) but no TS_AUTHKEY in the env file" >&2; exit 1; }
 up_args=(up --authkey="$TS_AUTHKEY")
 [[ -n "${TS_HOSTNAME:-}" ]] && up_args+=(--hostname="$TS_HOSTNAME")
 [[ -n "${TS_OPERATOR:-}" ]] && up_args+=(--operator="$TS_OPERATOR")
 [[ "${TS_ACCEPT_ROUTES:-}" == "false" ]] && up_args+=(--accept-routes=false)
+# --ssh must go into `up` itself: a bare up with RunSSH=true is
+# rejected / drops SSH (observed 2026-12-13).
+[[ "${TS_SSH:-false}" == "true" ]] && up_args+=(--ssh)
+set -o pipefail
 "$TS_BIN" "${args[@]}" "${up_args[@]}" 2>&1 | sed -E 's/(tskey-)[A-Za-z0-9_-]+/\1***/g'
-[[ "${TS_SSH:-false}" == "true" ]] && "$TS_BIN" "${args[@]}" set --ssh 2>&1 | tail -2
+rc=$?
+# Propagate failures: the old script always exited 0, hiding them.
+[[ $rc -eq 0 ]] || { echo "tailscale-relogin: tailscale up failed (rc=$rc)" >&2; exit "$rc"; }
+if [[ "${TS_SSH:-false}" == "true" ]]; then
+  "$TS_BIN" "${args[@]}" set --ssh 2>&1 | tail -2
+  rc=$?
+  [[ $rc -eq 0 ]] || { echo "tailscale-relogin: tailscale set --ssh failed (rc=$rc)" >&2; exit "$rc"; }
+fi
 exit 0
 SCRIPT_EOF
   chmod 755 "$script_path"

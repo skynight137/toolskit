@@ -318,6 +318,39 @@ function fmErrText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** Delete one entry; shared by the single and checklist (multi)
+ *  delete handlers so confinement and recursive rules never drift. */
+async function fmDeleteOne(
+  path: string,
+  recursive: boolean,
+): Promise<{ error: string }> {
+  const r = fmResolveRel(path);
+  if ("error" in r) return { error: r.error };
+  if (r.abs === FM_ROOT) return { error: "Root tidak bisa dihapus." };
+  if (!(await fmConfined(r.abs))) {
+    return { error: "Jalur keluar dari root lewat symlink ditolak." };
+  }
+  try {
+    const st = await stat(r.abs);
+    if (st.isDirectory()) {
+      if (recursive) await rm(r.abs, { recursive: true, force: true });
+      else await rmdir(r.abs);
+    } else {
+      await unlink(r.abs);
+    }
+    return { error: "" };
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code === "ENOTEMPTY") {
+      return {
+        error:
+          "Folder tidak kosong — hapus rekursif untuk menghapus beserta isinya.",
+      };
+    }
+    return { error: `Gagal menghapus: ${fmErrText(e)}` };
+  }
+}
+
 export const privileged = definePrivilegedContracts({
   runSystemctl: {
     request: z.object({
@@ -639,6 +672,31 @@ export const privileged = definePrivilegedContracts({
     }),
     capabilities: ["fs.write", "process.exec"],
     // A large folder can take a while to compress.
+    timeoutMs: 300000,
+  },
+  fmDeleteEntries: {
+    request: z.object({
+      paths: z.array(z.string().min(1).max(1024)).min(1).max(500),
+      recursive: z.boolean(),
+    }),
+    response: z.object({
+      results: z.array(z.object({ path: z.string(), error: z.string() })),
+    }),
+    capabilities: ["fs.write"],
+    timeoutMs: 300000,
+  },
+  fmCreateArchiveEntries: {
+    request: z.object({
+      paths: z.array(z.string().min(1).max(1024)).min(1).max(500),
+      format: z.enum(["zip", "tar.gz"]),
+    }),
+    response: z.object({
+      error: z.string(),
+      archivePath: z.string(),
+      name: z.string(),
+      size: z.number(),
+    }),
+    capabilities: ["fs.write", "process.exec"],
     timeoutMs: 300000,
   },
 });
@@ -1140,31 +1198,7 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
   },
 
   async fmDeleteEntry(args) {
-    const r = fmResolveRel(args.path);
-    if ("error" in r) return { error: r.error };
-    if (r.abs === FM_ROOT) return { error: "Root tidak bisa dihapus." };
-    if (!(await fmConfined(r.abs))) {
-      return { error: "Jalur keluar dari root lewat symlink ditolak." };
-    }
-    try {
-      const st = await stat(r.abs);
-      if (st.isDirectory()) {
-        if (args.recursive) {
-          await rm(r.abs, { recursive: true, force: true });
-        } else {
-          await rmdir(r.abs);
-        }
-      } else {
-        await unlink(r.abs);
-      }
-      return { error: "" };
-    } catch (e) {
-      const code = (e as { code?: string }).code;
-      if (code === "ENOTEMPTY") {
-        return { error: "Folder tidak kosong — hapus rekursif untuk menghapus beserta isinya." };
-      }
-      return { error: `Gagal menghapus: ${fmErrText(e)}` };
-    }
+    return fmDeleteOne(args.path, args.recursive);
   },
 
   async fmRenameEntry(args) {
@@ -1294,6 +1328,91 @@ export const privilegedHandlers = definePrivilegedHandlers(privileged, {
       return { error: "", archivePath: rel, name: outName, size: st.size };
     } catch (e) {
       return { error: `Arsip dibuat tapi tidak bisa dibaca ulang: ${fmErrText(e)}`, ...blank };
+    }
+  },
+
+  async fmDeleteEntries(args) {
+    // Sequential, per-item results: one failure (non-empty folder
+    // without recursive, vanished file) never hides the rest.
+    const results: { path: string; error: string }[] = [];
+    for (const path of [...new Set(args.paths)]) {
+      const r = await fmDeleteOne(path, args.recursive);
+      results.push({ path, error: r.error });
+    }
+    return { results };
+  },
+
+  async fmCreateArchiveEntries(args) {
+    const blank = { archivePath: "", name: "", size: 0 };
+    const paths = [...new Set(args.paths)];
+    const absList: string[] = [];
+    for (const path of paths) {
+      const r = fmResolveRel(path);
+      if ("error" in r) return { error: r.error, ...blank };
+      if (r.abs === FM_ROOT)
+        return { error: "Root tidak bisa diarsipkan.", ...blank };
+      if (!(await fmConfined(r.abs))) {
+        return {
+          error: `Jalur keluar dari root lewat symlink ditolak: ${path}`,
+          ...blank,
+        };
+      }
+      try {
+        await stat(r.abs);
+      } catch {
+        return { error: `Target tidak bisa dibaca: ${path}`, ...blank };
+      }
+      absList.push(r.abs);
+    }
+    const parentAbs = dirname(absList[0] ?? FM_ROOT);
+    if (absList.some((a) => dirname(a) !== parentAbs)) {
+      return {
+        error: "Semua item tercentang harus berada di folder yang sama.",
+        ...blank,
+      };
+    }
+    const folder = parentAbs === FM_ROOT ? "home-hatch" : basename(parentAbs);
+    const base = `${folder}-pilihan`;
+    const ext = args.format === "zip" ? ".zip" : ".tar.gz";
+    let outName = `${base}${ext}`;
+    for (let n = 2; ; n++) {
+      try {
+        await stat(join(parentAbs, outName));
+        outName = `${base}-${n}${ext}`;
+      } catch {
+        break;
+      }
+    }
+    const outAbs = join(parentAbs, outName);
+    // ./ prefix: a name starting with "-" can never read as a flag.
+    const names = absList.map((a) => `./${basename(a)}`);
+    try {
+      if (args.format === "zip") {
+        await execFileAsync("zip", ["-r", "-q", outAbs, ...names], {
+          cwd: parentAbs,
+          timeout: 280000,
+          maxBuffer: 16 * 1024 * 1024,
+        });
+      } else {
+        await execFileAsync(
+          "tar",
+          ["-czf", outAbs, "-C", parentAbs, ...names],
+          { timeout: 280000, maxBuffer: 16 * 1024 * 1024 },
+        );
+      }
+    } catch (e) {
+      await unlink(outAbs).catch(() => undefined);
+      return { error: `Gagal membuat arsip: ${fmErrText(e)}`, ...blank };
+    }
+    try {
+      const st = await stat(outAbs);
+      const rel = relative(FM_ROOT, outAbs).split(sep).join("/");
+      return { error: "", archivePath: rel, name: outName, size: st.size };
+    } catch (e) {
+      return {
+        error: `Arsip dibuat tapi tidak bisa dibaca ulang: ${fmErrText(e)}`,
+        ...blank,
+      };
     }
   },
 });

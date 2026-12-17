@@ -1,5 +1,10 @@
 # Data Plan
 
+## File Manager checklist multi-file action 2026-12-17 (v1.7.0)
+- Verbatim: `saya perlu feat di governance file-manager untuk checklst multi file action .`
+- UI (`FileManagerSection.tsx`): checkbox tiap baris + "Semua" (item tampil) di baris urutan; centang hanya folder aktif (bersih saat navigasi, bertahan saat saringan menyembunyikan), baris tercentang beraksen surface2. Bar aksi massal tetap di bawah (hitungan + ukuran berkas + penanda folder, Bersihkan): Unduh .zip (satu arsip dibuat di folder lalu diunduh, nama disebut di notice), Arsipkan… (.zip/.tar.gz satu arsip), Salin path absolut satu per baris, Bookmark (yang belum saja), Hapus… (daftar nama persis dulu, centang rekursif eksplisit bila ada folder, hasil per item — gagal tetap tercentang dan ditampilkan di dialog).
+- Server: kontrak+handler privileged `fmDeleteEntries` (sekuensial, helper `fmDeleteOne` bersama hapus tunggal, hasil per path) + `fmCreateArchiveEntries` (semua item wajib satu folder, confinement per item, nama `<folder>-pilihan` bebas pertama, prefix `./` agar nama berawalan `-` bukan flag); action `fmDeleteEntries`/`fmCreateArchiveEntries` maks 500 path. Tanpa tabel/migrasi. GOV_VERSION 1.7.0, bantuan FILE MANAGER diperbarui.
+
 ## ACTION CRON dihapus — tidak support, yang berhasil cuma HOOKS 2026-12-14 (v1.6.3)
 - Verbatim: `confirmed . yg berhasil cuma HOOKS. hapus action dari CRON. alasan tidak support`
 - UI: kolom ACTION tabel CRON, tombol Enable/Disable di tabel + board, dan banner aksi cron dihapus; menu CRON kini view-only dengan alasan dinyatakan di menu + info (?) — runtime menolak mutasi cron dari task Space ("execution has no durable presentation chat owner", delivery chat_id Main eksplisit pun terbukti tidak menggantikannya, v1.6.2), toggle cron dari chat utama, yang bisa di-toggle di panel hanya HOOKS. Detail lengkap CRON tidak berubah.

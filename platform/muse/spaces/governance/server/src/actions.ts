@@ -2479,4 +2479,48 @@ export const Actions = {
       };
     },
   }),
+  fmDeleteEntries: defineAction({
+    description:
+      "File Manager tab checklist: deletes several files/folders in one call (recursive must be set to delete non-empty folders with their contents). Returns a per-path result so one failure never hides the rest; root and symlink escapes are refused per item.",
+    request: z.object({
+      paths: z.array(fmPathArg.min(1)).min(1).max(500),
+      recursive: z.boolean().default(false),
+    }),
+    response: z.object({
+      results: z.array(z.object({ path: z.string(), error: z.string() })),
+    }),
+    privileged: [privileged.fmDeleteEntries],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(privileged.fmDeleteEntries, {
+        paths: args.paths,
+        recursive: args.recursive,
+      });
+      ctx.invalidateQueries();
+      return res;
+    },
+  }),
+
+  fmCreateArchiveEntries: defineAction({
+    description:
+      "File Manager tab checklist: creates ONE zip or tar.gz archive holding several checked files/folders from the same folder, written in that folder (first free name: <folder>-pilihan.zip, -2, …). Returns the archive's root-relative path for download.",
+    request: z.object({
+      paths: z.array(fmPathArg.min(1)).min(1).max(500),
+      format: z.enum(["zip", "tar.gz"]),
+    }),
+    response: z.object({
+      archivePath: z.string(),
+      name: z.string(),
+      size: z.number(),
+    }),
+    privileged: [privileged.fmCreateArchiveEntries],
+    async handler(ctx, args) {
+      const res = await ctx.executePrivileged(
+        privileged.fmCreateArchiveEntries,
+        { paths: args.paths, format: args.format },
+      );
+      if (res.error) throw new Error(res.error);
+      ctx.invalidateQueries();
+      return { archivePath: res.archivePath, name: res.name, size: res.size };
+    },
+  }),
 } satisfies ActionsModule;

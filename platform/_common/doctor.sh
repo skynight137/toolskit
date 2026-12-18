@@ -125,7 +125,7 @@ doctor() {
     if [[ -f "$HOME/workspace/ts-spaces/governance/space.json" ]]; then
       ok "Governance Space: source present ($HOME/workspace/ts-spaces/governance)"
     else
-      warn "Governance Space: not installed (manual template: platform/muse/spaces/governance/INSTALL.md)"
+      warn "Governance Space: not installed (manual template: MUSEAGENT repo spaces/governance/INSTALL.md)"
     fi
     if [[ -f "${XDG_DATA_HOME:-$HOME/.local/share}/file-manager/file-manager.js" ]]; then
       ok "file-manager: installed payload present"

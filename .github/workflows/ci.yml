@@ -132,8 +132,6 @@ jobs:
               - 'tools/agent-link/**'
             fmjs:
               - 'tools/file-manager.js'
-            governance:
-              - 'platform/muse/spaces/governance/**'
 
       # The lane list lives here exactly once; tool-setups consumes it as
       # a dynamic matrix. Lane -> file mapping follows the setup tree:
@@ -286,12 +284,11 @@ jobs:
             < <(find scripts tools platform tests -name '*.sh' -type f)
           exit $fail
 
-      - name: Node syntax (mcp server, file-manager, governance build)
+      - name: Node syntax (mcp server, file-manager)
         shell: bash
         run: |
           node --check platform/repl/mcp-server.mjs
           node --check tools/file-manager.js
-          node --check platform/muse/spaces/governance/client/build.mjs
 
       - name: Python compile (cache outside the tree)
         shell: bash
@@ -299,7 +296,6 @@ jobs:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
         run: |
           python3 -m py_compile scripts/*.py platform/repl/*.py \
-            platform/muse/spaces/governance/scan_governance.py \
             tools/agent-link/*.py tests/mcp_stdio_test.py
 
       # Error-level gate only: the warning backlog (mostly SC2034
@@ -318,15 +314,13 @@ jobs:
         shell: bash
         run: bash tests/all-doctor-contract.sh
 
-      - name: JSON payloads parse (hooks, governance space)
+      - name: JSON payloads parse (hooks)
         shell: bash
         run: |
           python3 - <<'PYEOF'
           import glob, json, sys
           bad = 0
-          for f in glob.glob('platform/muse/hooks/**/*.json', recursive=True) + \
-                   ['platform/muse/spaces/governance/space.json',
-                    'platform/muse/spaces/governance/package.json']:
+          for f in glob.glob('platform/muse/hooks/**/*.json', recursive=True):
               try:
                   json.load(open(f))
               except Exception as e:

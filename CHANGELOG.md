@@ -8,6 +8,12 @@ changed. Artifact versions: Governance Space `GOV_VERSION`
 Each entry below names its commit hash; backfilled 2026-12-09 from
 `git log`. Earlier history lives in `git log`, not invented here.
 
+## 2026-12-18
+
+- `(this commit)` — Governance Space template removed from toolskit;
+  it lives in the MUSEAGENT repo (`spaces/governance/`) since
+  2026-12-18. README/doctor references updated.
+
 ## 2026-12-14
 
 - `(this commit)` — tour-venv lane: `tour_venv_ok` now checks the

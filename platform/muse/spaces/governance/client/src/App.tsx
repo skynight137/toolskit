@@ -52,7 +52,7 @@ const FIELDS = actionFields<typeof Actions>();
 // supported (runtime: no durable presentation chat owner, Main
 // delivery included). CRON is view-only, the reason stated in the
 // menu; the server toggle accepts hooks only.
-export const GOV_VERSION = "1.6.3";
+export const GOV_VERSION = "1.7.0";
 
 type State = ApiResponse<typeof api, "getState">;
 type Approval = State["approvals"][number];
@@ -953,7 +953,14 @@ function SectionGuide(props: {
         foldernya, ketuk bookmark berkas untuk langsung membuka
         pratinjaunya. Arsipkan… membuat berkas .zip atau .tar.gz dari
         berkas / folder terpilih, disimpan di folder yang sama dan bisa
-        langsung diunduh dari dialognya. Refresh di tab ini hanya
+        langsung diunduh dari dialognya. Checklist: centang di tiap
+        baris (atau "Semua" untuk yang tampil) memunculkan bar aksi
+        massal di bawah — Unduh .zip, Arsipkan… satu arsip untuk
+        semua yang tercentang, Salin path absolut satu per baris,
+        Bookmark, dan Hapus… dengan daftar nama persis, centang
+        rekursif eksplisit untuk folder, dan hasil per item (yang
+        gagal tetap tercentang). Centang hanya untuk folder yang
+        sedang dibuka dan bersih saat pindah folder. Refresh di tab ini hanya
         menyegarkan daftar folder dan pratinjau File Manager — tidak
         menjalankan scan panel dan tidak menyentuh tab lain. Posisi
         folder dan pratinjau yang terbuka tetap dipertahankan saat pindah

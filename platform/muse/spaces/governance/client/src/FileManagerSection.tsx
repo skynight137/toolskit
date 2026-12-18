@@ -40,6 +40,15 @@
 // "Salin path absolut" copies /home/hatch/<rel> for a file or
 // folder (same two places). Both confirm via the notice toast,
 // and the preview buttons briefly flip to "Tersalin".
+// (7) checklist multi-file action (2026-12-17, operator): a
+// checkbox on every row + "Semua" for the visible listing;
+// checks live in the current folder only (cleared on navigation,
+// kept when a search filter hides them). The bottom action bar
+// offers Unduh .zip (one archive, then download), Arsipkan…
+// (.zip/.tar.gz), Salin path (absolute, one per line), Bookmark,
+// and Hapus… (exact names listed, explicit recursive centang,
+// per-item results — failures stay checked and visible).
+// Server: fmDeleteEntries / fmCreateArchiveEntries bridges.
 //
 // Panel integration (2026-12-12, operator review): there is NO refresh
 // button of its own anymore — the panel's global Refresh is the only
@@ -704,6 +713,241 @@ function ArchiveDialog({
               type="button"
               disabled={mut.isPending}
               onClick={() => mut.mutate({ path: fullPath, format })}
+              className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius)] px-4 py-2 font-medium text-[var(--on-accent)] disabled:opacity-50"
+              style={{ backgroundColor: "var(--accent)" }}
+            >
+              <Archive className="h-4 w-4" aria-hidden />
+              {mut.isPending ? "Mengarsipkan…" : "Buat arsip"}
+            </button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Checklist (multi) delete: exact checked names are listed first,
+ *  recursive is an explicit centang when folders are included, and
+ *  per-item failures stay visible in the dialog instead of a toast
+ *  that scrolls away. */
+function MultiDeleteDialog({
+  entries: initialEntries,
+  dirPath,
+  onClose,
+  onDone,
+  onError,
+}: {
+  entries: Entry[];
+  dirPath: string;
+  onClose: () => void;
+  onDone: (results: { path: string; error: string }[]) => void;
+  onError: (msg: string) => void;
+}) {
+  // Snapshot: onDone prunes the parent checks to failures only,
+  // and this dialog's title/counts must stay about the original set.
+  const [entries] = useState(initialEntries);
+  const [recursive, setRecursive] = useState(false);
+  const [failures, setFailures] = useState<
+    { path: string; error: string }[] | null
+  >(null);
+  const dirs = entries.filter((e) => e.kind === "dir").length;
+  const mut = useMutation({
+    mutationFn: async () =>
+      api.fmDeleteEntries({
+        paths: entries.map((e) => joinPath(dirPath, e.name)),
+        recursive,
+      }),
+    onSuccess: (r) => {
+      onDone(r.results);
+      const failed = r.results.filter((x) => x.error);
+      if (failed.length === 0) onClose();
+      else setFailures(failed);
+    },
+    onError: (e) => onError(e instanceof Error ? e.message : String(e)),
+  });
+  return (
+    <Dialog title={`Hapus ${entries.length} item tercentang`} onClose={onClose}>
+      {failures ? (
+        <div>
+          <p className="text-sm text-[var(--text)]">
+            {entries.length - failures.length} item terhapus,{" "}
+            {failures.length} gagal dan tetap tercentang:
+          </p>
+          <ul className="mt-2 max-h-48 overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-2 text-xs">
+            {failures.map((f) => (
+              <li key={f.path} className="py-1">
+                <span className="font-data text-[var(--text)]">{f.path}</span>
+                <span className="block" style={{ color: "var(--stop)" }}>
+                  {f.error}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-4 w-full rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-medium text-[var(--text)]"
+          >
+            Tutup
+          </button>
+        </div>
+      ) : (
+        <div>
+          <p className="text-sm text-[var(--text)]">
+            Hapus {entries.length} item ini
+            {dirs > 0 ? ` (${dirs} folder)` : ""}? Tindakan ini tidak bisa
+            dibatalkan.
+          </p>
+          <ul className="mt-2 max-h-48 overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg)] p-2 font-data text-xs text-[var(--text)]">
+            {entries.map((e) => (
+              <li key={e.name} className="truncate py-0.5">
+                {e.name}
+                {e.kind === "dir" ? "/" : ""}
+              </li>
+            ))}
+          </ul>
+          {dirs > 0 ? (
+            <label className="mt-3 flex min-h-9 items-center gap-2 text-sm text-[var(--text)]">
+              <input
+                type="checkbox"
+                checked={recursive}
+                onChange={(e) => setRecursive(e.target.checked)}
+                className="h-4 w-4"
+              />
+              Hapus folder beserta seluruh isinya
+            </label>
+          ) : null}
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-medium text-[var(--text)]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={mut.isPending}
+              onClick={() => mut.mutate()}
+              className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius)] px-4 py-2 font-medium text-white disabled:opacity-50"
+              style={{ backgroundColor: "var(--stop)" }}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              {mut.isPending ? "Menghapus…" : `Hapus ${entries.length} item`}
+            </button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Checklist (multi) archive: one .zip / .tar.gz holding every
+ *  checked item, written in the current folder. */
+function MultiArchiveDialog({
+  entries,
+  dirPath,
+  onClose,
+  onDone,
+  onDownloadPath,
+  onError,
+}: {
+  entries: Entry[];
+  dirPath: string;
+  onClose: () => void;
+  onDone: () => void;
+  onDownloadPath: (path: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [format, setFormat] = useState<"zip" | "tar.gz">("zip");
+  const [result, setResult] = useState<{
+    archivePath: string;
+    name: string;
+    size: number;
+  } | null>(null);
+  const mut = useMutation({
+    mutationFn: async () =>
+      api.fmCreateArchiveEntries({
+        paths: entries.map((e) => joinPath(dirPath, e.name)),
+        format,
+      }),
+    onSuccess: (r) => {
+      setResult(r);
+      onDone();
+    },
+    onError: (e) => onError(e instanceof Error ? e.message : String(e)),
+  });
+  return (
+    <Dialog title={`Arsipkan ${entries.length} item tercentang`} onClose={onClose}>
+      {result ? (
+        <div>
+          <p className="text-sm text-[var(--text)]">
+            Arsip dibuat:{" "}
+            <span className="font-data font-medium">{result.name}</span> (
+            {humanSize(result.size)}) — tersimpan di folder ini dan muncul
+            di daftar berkas.
+          </p>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-medium text-[var(--text)]"
+            >
+              Tutup
+            </button>
+            <button
+              type="button"
+              onClick={() => onDownloadPath(result.archivePath)}
+              className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius)] px-4 py-2 font-medium text-[var(--on-accent)]"
+              style={{ backgroundColor: "var(--accent)" }}
+            >
+              <Download className="h-4 w-4" aria-hidden />
+              Unduh arsip
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <p className="text-sm text-[var(--text)]">
+            Satu berkas arsip berisi {entries.length} item tercentang
+            (folder beserta seluruh isinya), dibuat di folder ini.
+          </p>
+          <div
+            className="mt-3 flex gap-2"
+            role="radiogroup"
+            aria-label="Format arsip massal"
+          >
+            {(["zip", "tar.gz"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={format === f}
+                onClick={() => setFormat(f)}
+                className="flex-1 rounded-[var(--radius)] border px-4 py-2 font-data text-sm font-medium"
+                style={{
+                  borderColor: format === f ? "var(--accent)" : "var(--border)",
+                  color: format === f ? "var(--accent-ink)" : "var(--text)",
+                  backgroundColor:
+                    format === f ? "var(--surface2)" : undefined,
+                }}
+              >
+                .{f}
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-[var(--radius)] border border-[var(--border)] px-4 py-2 font-medium text-[var(--text)]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={mut.isPending}
+              onClick={() => mut.mutate()}
               className="flex flex-1 items-center justify-center gap-2 rounded-[var(--radius)] px-4 py-2 font-medium text-[var(--on-accent)] disabled:opacity-50"
               style={{ backgroundColor: "var(--accent)" }}
             >
@@ -1617,6 +1861,14 @@ export function FileManagerSection(props: {
   const [deleteFor, setDeleteFor] = useState<Entry | null>(null);
   const [archiveFor, setArchiveFor] = useState<Entry | null>(null);
   const [mkdirOpen, setMkdirOpen] = useState(false);
+  // Checklist: names checked in the CURRENT folder (cleared on
+  // navigation; a search filter does not drop checks it hides).
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [multiDeleteOpen, setMultiDeleteOpen] = useState(false);
+  const [multiArchiveOpen, setMultiArchiveOpen] = useState(false);
+  useEffect(() => {
+    setChecked(new Set());
+  }, [path]);
   const [gotoText, setGotoText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingOverwrite, setPendingOverwrite] = useState<{
@@ -1826,6 +2078,73 @@ export function FileManagerSection(props: {
   const totalFileSize = entries
     .filter((e) => e.kind === "file")
     .reduce((sum, e) => sum + e.size, 0);
+  const checkedEntries = entries.filter((e) => checked.has(e.name));
+  const checkedFileSize = checkedEntries
+    .filter((e) => e.kind === "file")
+    .reduce((sum, e) => sum + e.size, 0);
+  const allVisibleChecked =
+    visible.length > 0 && visible.every((e) => checked.has(e.name));
+  const toggleChecked = (name: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  const toggleAllVisible = () =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (allVisibleChecked) visible.forEach((e) => next.delete(e.name));
+      else visible.forEach((e) => next.add(e.name));
+      return next;
+    });
+
+  const copyCheckedPaths = async () => {
+    const text = checkedEntries
+      .map((e) => absPath(joinPath(path, e.name)))
+      .join("\n");
+    setNotice(
+      (await copyToClipboard(text))
+        ? `${checkedEntries.length} path absolut tersalin (satu per baris).`
+        : "Gagal menyalin path ke clipboard — peramban menolak akses clipboard.",
+    );
+  };
+  const bookmarkCheckedMut = useMutation({
+    mutationFn: async () => {
+      let added = 0;
+      for (const e of checkedEntries) {
+        const p = joinPath(path, e.name);
+        if (bookmarkByPath.has(p)) continue;
+        await api.fmAddBookmark({ path: p });
+        added++;
+      }
+      return added;
+    },
+    onSuccess: (added) => {
+      invalidateBookmarks();
+      setNotice(
+        added > 0
+          ? `${added} bookmark ditambahkan.`
+          : "Semua item tercentang sudah di-bookmark.",
+      );
+    },
+    onError: (e) => showError(errMsg(e)),
+  });
+  // Unduh .zip: one archive of the checked items, then the normal
+  // download. The archive stays in the folder (named in the notice).
+  const downloadCheckedMut = useMutation({
+    mutationFn: async () =>
+      api.fmCreateArchiveEntries({
+        paths: checkedEntries.map((e) => joinPath(path, e.name)),
+        format: "zip" as const,
+      }),
+    onSuccess: (r) => {
+      invalidateList();
+      setNotice(`Arsip ${r.name} dibuat di folder ini — mengunduh…`);
+      downloadPathMut.mutate(r.archivePath);
+    },
+    onError: (e) => showError(errMsg(e)),
+  });
 
   const crumbs: { label: string; target: string }[] = [{ label: "~", target: "" }];
   if (path) {
@@ -2038,8 +2357,19 @@ export function FileManagerSection(props: {
             ) : null}
 
             <div
-              className={`flex items-center gap-2 ${bookmarks.length > 0 ? "pt-3" : "pt-4"}`}
+              className={`flex flex-wrap items-center gap-2 ${bookmarks.length > 0 ? "pt-3" : "pt-4"}`}
             >
+              <label className="flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] px-2.5 text-xs text-[var(--dim)]">
+                <input
+                  type="checkbox"
+                  checked={allVisibleChecked}
+                  disabled={visible.length === 0}
+                  onChange={toggleAllVisible}
+                  aria-label="Centang semua item yang tampil"
+                  className="h-4.5 w-4.5"
+                />
+                Semua
+              </label>
               {sortButton("name", "Nama")}
               {sortButton("size", "Ukuran")}
               {sortButton("modified", "Diubah")}
@@ -2101,7 +2431,19 @@ export function FileManagerSection(props: {
                     <li
                       key={entry.name}
                       className="flex items-center border-b border-[var(--border)]"
+                      style={{
+                        backgroundColor: checked.has(entry.name)
+                          ? "var(--surface2)"
+                          : undefined,
+                      }}
                     >
+                      <input
+                        type="checkbox"
+                        checked={checked.has(entry.name)}
+                        onChange={() => toggleChecked(entry.name)}
+                        aria-label={`Centang ${entry.name} untuk aksi massal`}
+                        className="ml-1 mr-3 h-4.5 w-4.5 shrink-0"
+                      />
                       <button
                         type="button"
                         onClick={() => openEntry(entry)}
@@ -2143,6 +2485,118 @@ export function FileManagerSection(props: {
             </div>
           </>
         )}
+
+
+      {checkedEntries.length > 0 && !selected ? (
+        <>
+          <div className="h-32" aria-hidden />
+          <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-safe">
+            <div
+              role="toolbar"
+              aria-label="Aksi massal untuk item tercentang"
+              className="mx-auto mb-3 max-w-3xl rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-2.5 shadow-lg"
+            >
+              <div className="flex items-center gap-2 px-1">
+                <span className="min-w-0 flex-1 font-data text-xs text-[var(--text)]">
+                  {checkedEntries.length} tercentang
+                  {checkedFileSize > 0
+                    ? ` • berkas ${humanSize(checkedFileSize)}`
+                    : ""}
+                  {checkedEntries.some((e) => e.kind === "dir")
+                    ? " • + folder"
+                    : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChecked(new Set())}
+                  aria-label="Bersihkan centang"
+                  className="flex h-8 items-center gap-1 rounded-[var(--radius)] px-2 text-xs font-medium text-[var(--dim)]"
+                >
+                  <X className="h-4 w-4" aria-hidden />
+                  Bersihkan
+                </button>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={downloadCheckedMut.isPending}
+                  onClick={() => downloadCheckedMut.mutate()}
+                  className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] px-3 text-sm font-medium text-[var(--on-accent)] disabled:opacity-50"
+                  style={{ backgroundColor: "var(--accent)" }}
+                >
+                  <Download className="h-4 w-4" aria-hidden />
+                  {downloadCheckedMut.isPending ? "Menyiapkan…" : "Unduh .zip"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMultiArchiveOpen(true)}
+                  className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] px-3 text-sm font-medium text-[var(--text)]"
+                >
+                  <Archive className="h-4 w-4" aria-hidden />
+                  Arsipkan…
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyCheckedPaths()}
+                  className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] px-3 text-sm font-medium text-[var(--text)]"
+                >
+                  <Route className="h-4 w-4" aria-hidden />
+                  Salin path
+                </button>
+                <button
+                  type="button"
+                  disabled={bookmarkCheckedMut.isPending}
+                  onClick={() => bookmarkCheckedMut.mutate()}
+                  className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] px-3 text-sm font-medium text-[var(--text)] disabled:opacity-50"
+                >
+                  <Bookmark className="h-4 w-4" aria-hidden />
+                  Bookmark
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMultiDeleteOpen(true)}
+                  className="flex h-9 items-center gap-1.5 rounded-[var(--radius)] border px-3 text-sm font-medium"
+                  style={{ borderColor: "var(--stop)", color: "var(--stop)" }}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                  Hapus…
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {multiDeleteOpen && checkedEntries.length > 0 ? (
+        <MultiDeleteDialog
+          entries={checkedEntries}
+          dirPath={path}
+          onClose={() => setMultiDeleteOpen(false)}
+          onDone={(results) => {
+            invalidateList();
+            const failed = new Set(
+              results
+                .filter((r) => r.error)
+                .map((r) => r.path.split("/").pop() ?? r.path),
+            );
+            setChecked(failed);
+            const ok = results.length - failed.size;
+            if (ok > 0) setNotice(`${ok} item terhapus.`);
+          }}
+          onError={showError}
+        />
+      ) : null}
+
+      {multiArchiveOpen && checkedEntries.length > 0 ? (
+        <MultiArchiveDialog
+          entries={checkedEntries}
+          dirPath={path}
+          onClose={() => setMultiArchiveOpen(false)}
+          onDone={invalidateList}
+          onDownloadPath={(p) => downloadPathMut.mutate(p)}
+          onError={showError}
+        />
+      ) : null}
 
       {menuFor ? (
         <div

@@ -19,8 +19,7 @@ Layout:
 ```
 install.sh            entry — lane dispatcher, --machine muse|repl|ibox
 platform/
-  muse/               Muse VM profile + payloads (common.sh, hooks/,
-                      spaces/governance/ template)
+  muse/               Muse VM profile + payloads (common.sh, hooks/)
   repl/               Replit profile + payloads (common.sh, dotreplit.py,
                       nixenv, resolve-libs.sh, generate-closure.sh, ...)
   ibox/               InstaBox profile
@@ -60,7 +59,7 @@ tests/
 2. **Lanes.** Each lane installs one thing and verifies itself: pinned versions from `versions.sh`, checksum-verified downloads, no `curl|sh` installers anywhere. `doctor.sh` is the read-only pin-check self-test (exit 1 missing/skew, 2 wiring); `--fix` repairs wiring and re-verifies; `--clean <tool>` removes one tool (user data preserved per lane: hermes backup, ollama models, agent-link token/peers, ...).
 3. **Connect.** The connect lane (`platform/_common/connect-tailnet.sh` engine + profile glue) installs the SSH lane + Tailscale stack and connects to the tailnet with the operator-supplied auth key. The muse profile records the service user (root by default) and re-asserts sshd/logind/lingering on every start so units auto-start after a redeploy.
 4. **agent-link.** Bespoke agent-to-agent prompt server (`tools/agent-link/`, loopback :8330, bearer token per VM, wake hook). Peers ask via the tailnet IP; token + peers.json are operator-managed and preserved across reinstall/clean.
-5. **Governance.** `platform/muse/spaces/governance/` is the Space template (services/hooks/ports/skills/MCP/crons panel + KANBAN + File Manager tab). Install per its `INSTALL.md`; the template depends on the machine-local `@hatch/space-sdk`, so full typecheck runs on the muse VM, payload checks in CI.
+5. **Governance.** The Space template lives in the MUSEAGENT repo (`spaces/governance/`), moved there 2026-12-18. Install per its `INSTALL.md` there.
 6. **`.replit` edits.** Never edit `.replit` with sed — the platform rejects a malformed file and drops the workspace into recovery mode. `platform/repl/dotreplit.py` parses first, edits only the target section's span, re-parses, re-validates, and restores the backup if the dotted key set changed outside the intended op. Fleet rule: nothing may come after `[userenv.shared]`.
 7. **Tour.** `scripts/tour.sh` is a launcher only; all logic lives in `scripts/tour.py`. A leader workflow runs it round-robin over its members with per-stop verdicts; 3 consecutive failed stops trigger the breaker.
 8. **Tests.** CI runs payload syntax + ShellCheck (error level) + the contract test, an XDG-absent smoke test, the dotreplit pin test, and the per-tool install matrix. Pushes to main and the weekly schedule run the full matrix.

@@ -31,20 +31,20 @@ cloudflared_asset_name() {
 # Pinned size (bytes) + SHA256 of the official $CLOUDFLARED_VERSION asset.
 cloudflared_asset_size() {
   case "$1" in
-    cloudflared-linux-amd64)        echo "40420102" ;;
-    cloudflared-linux-arm64)        echo "37846263" ;;
-    cloudflared-darwin-amd64.tgz)   echo "21901409" ;;
-    cloudflared-darwin-arm64.tgz)   echo "19979778" ;;
+    cloudflared-linux-amd64)        echo "40733367" ;;
+    cloudflared-linux-arm64)        echo "38129246" ;;
+    cloudflared-darwin-amd64.tgz)   echo "22082726" ;;
+    cloudflared-darwin-arm64.tgz)   echo "20120113" ;;
     *)              die "cloudflared: no size pin recorded for asset $1" ;;
   esac
 }
 
 cloudflared_asset_sha256() {
   case "$1" in
-    cloudflared-linux-amd64)        echo "55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef" ;;
-    cloudflared-linux-arm64)        echo "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373" ;;
-    cloudflared-darwin-amd64.tgz)   echo "09d1bf18ac1659e14d008e4111be2e312b0227173ace39f96219c8e1fa3bf5a7" ;;
-    cloudflared-darwin-arm64.tgz)   echo "898c3fbb9660b56c1badc03e9cb978e9c503c206dc9ce611126da681de726d60" ;;
+    cloudflared-linux-amd64)        echo "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2" ;;
+    cloudflared-linux-arm64)        echo "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947" ;;
+    cloudflared-darwin-amd64.tgz)   echo "f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97" ;;
+    cloudflared-darwin-arm64.tgz)   echo "9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3" ;;
     *)              die "cloudflared: no SHA256 pin recorded for asset $1" ;;
   esac
 }

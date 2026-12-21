@@ -6,9 +6,9 @@
 # Version / URL config ──────────────────────────────────────────────────────
 JAVA_MAJOR="${JAVA_MAJOR:-25}"
 NODE_MAJOR="26"
-# Node: pinned exact release (security bump 2026-12-14, 26.15.0);
+# Node: pinned exact release (bump 2026-12-21, 26.15.1);
 # lane installs this version, doctor fails on skew. Move pin here only.
-NODE_VERSION="26.15.0"
+NODE_VERSION="26.15.1"
 ANDROID_PLATFORM="android-37.0"
 ANDROID_BUILD_TOOLS="37.0.0"
 CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
@@ -20,18 +20,18 @@ JAVA_TOOL_OPTS_VALUE="-XX:-UsePerfData --enable-native-access=ALL-UNNAMED"
 # uv: pinned release, installed from the versioned GitHub tarball
 # (astral-sh/uv) with its published .sha256 sidecar — no installer
 # script, so the version on the box is the version recorded here.
-UV_VERSION="0.13.15"
+UV_VERSION="0.14.0"
 # ollama: pinned release, installed from the versioned GitHub tarball
 # (ollama/ollama) with its published sha256sum.txt — no installer
 # script, so the version on the box is the version recorded here.
-OLLAMA_VERSION="0.40.22"
+OLLAMA_VERSION="0.40.25"
 OLLAMA_RELEASE_BASE="https://github.com/ollama/ollama/releases/download"
 
 # AI coding (direct binary downloads — no curl|bash installers)
 OPENCODE_REPO="anomalyco/opencode"
 OPENCODE_VERSION="1.19.6"
 CLAUDE_RELEASE_BASE="https://downloads.claude.ai/claude-code-releases"
-CLAUDE_VERSION="2.1.346"
+CLAUDE_VERSION="2.1.353"
 
 # Download / media tools (direct binaries — no curl|bash, no installers)
 # rclone: pinned release on downloads.rclone.org (the canonical
@@ -55,8 +55,8 @@ ARIA2_RELEASE_BASE="https://github.com/abcfy2/aria2-static-build/releases/downlo
 # dated autobuild release (immutable) whose assets are named by the
 # exact master commit they were built from; its checksums.sha256 is
 # verified by the lane.
-FFMPEG_VERSION="N-129944-ge061d2c014"
-FFMPEG_RELEASE_TAG="autobuild-2026-12-13-12-49"
+FFMPEG_VERSION="N-130365-g34cdb7c1ee"
+FFMPEG_RELEASE_TAG="autobuild-2026-12-20-12-53"
 FFMPEG_RELEASE_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download"
 # 7z: official 7-Zip for Linux (ip7z/7zip releases — 7-zip.org links the
 # Linux tarballs there since 26.06; /a/ only hosts the older 23.01). The
@@ -75,13 +75,13 @@ SEVENZ_RELEASE_BASE="https://github.com/ip7z/7zip/releases/download"
 # the .deb/.rpm packages), so tools/cloudflared.sh carries size +
 # SHA256 pins computed from the official downloads; they move with
 # this version.
-CLOUDFLARED_VERSION="2026.12.0"
+CLOUDFLARED_VERSION="2026.12.2"
 CLOUDFLARED_RELEASE_BASE="https://github.com/cloudflare/cloudflared/releases/download"
 # tailscale: official stable channel, pinned version — one pin for both
 # machines (the muse profile's old TSVER copy is gone). The tarball name
 # embeds the version, and each archive has a `<tarball>.sha256` next to
 # it (verified).
-TS_VERSION="1.106.5"
+TS_VERSION="1.106.6"
 TS_PKGS_BASE="https://pkgs.tailscale.com/stable"
 # sshx: collaborative web terminal. Its GitHub releases carry NO assets at all
 # (checked: v0.4.1 has none); the canonical artifact is the versionless S3
@@ -92,8 +92,8 @@ SSHX_VERSION="0.4.1"
 # The tour client's playwright pin — the version proven for the tour
 # venv (tools/tour-venv.sh). Playwright is the tour's own runtime,
 # not any browser's.
-TOUR_PLAYWRIGHT_VERSION="1.66.0"
-MOLI_VERSION="1.1.31"
+TOUR_PLAYWRIGHT_VERSION="1.66.1"
+MOLI_VERSION="1.1.32"
 MOLI_RELEASE_BASE="https://github.com/lexmount/moli/releases/download"
 # Camofox: the npm package is pinned — a bare `npm install -g` would
 # float to latest on every re-run and silently move the browser (and

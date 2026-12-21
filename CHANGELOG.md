@@ -8,6 +8,22 @@ changed. Artifact versions: Governance Space `GOV_VERSION`
 Each entry below names its commit hash; backfilled 2026-12-09 from
 `git log`. Earlier history lives in `git log`, not invented here.
 
+## 2026-12-21
+
+- `(this commit)` — toolchain pins (weekly check): node 26.15.1,
+  uv 0.14.0, ollama 0.40.25, claude 2.1.353, ffmpeg
+  N-130365-g34cdb7c1ee (autobuild-2026-12-20-12-53), cloudflared
+  2026.12.2, tailscale 1.106.6 (1.106.7 is not published to
+  pkgs.tailscale.com/stable — 404; .6 is the stable-channel
+  latest), playwright (tour venv) 1.66.1,
+  moli 1.1.32; size+SHA256 pins refreshed where the lane carries
+  them (cloudflared/moli from the official downloads; note the
+  cloudflared release-body darwin checksums are the inner binary,
+  not the .tgz the lane verifies). Held for operator
+  decision, not bumped: opencode 1.19.6 → 2.6.6, android
+  platform/build-tools 37 → 38 + cmdline-tools 11076708 → 17093898,
+  hermes (unpinned, installed 0.23.2 vs upstream v1.0.8).
+
 ## 2026-12-18
 
 - `(this commit)` — Governance Space template removed from toolskit;

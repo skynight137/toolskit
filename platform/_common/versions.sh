@@ -55,8 +55,8 @@ ARIA2_RELEASE_BASE="https://github.com/abcfy2/aria2-static-build/releases/downlo
 # dated autobuild release (immutable) whose assets are named by the
 # exact master commit they were built from; its checksums.sha256 is
 # verified by the lane.
-FFMPEG_VERSION="N-130365-g34cdb7c1ee"
-FFMPEG_RELEASE_TAG="autobuild-2026-12-20-12-53"
+FFMPEG_VERSION="N-130976-g4bb3912254"
+FFMPEG_RELEASE_TAG="autobuild-2026-12-27-12-42"
 FFMPEG_RELEASE_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download"
 # 7z: official 7-Zip for Linux (ip7z/7zip releases — 7-zip.org links the
 # Linux tarballs there since 26.06; /a/ only hosts the older 23.01). The

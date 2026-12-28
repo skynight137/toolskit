@@ -8,6 +8,26 @@ changed. Artifact versions: Governance Space `GOV_VERSION`
 Each entry below names its commit hash; backfilled 2026-12-09 from
 `git log`. Earlier history lives in `git log`, not invented here.
 
+## 2026-12-28
+
+- `(this commit)` — toolchain pins (weekly check): ollama 0.40.26,
+  claude 2.1.358, qbittorrent-nox 5.3.2_v2.1.3, ffmpeg
+  N-130976-g4bb3912254 (autobuild-2026-12-27-12-42), moli 1.1.37;
+  size+SHA256 pins refreshed from the official downloads where the
+  lane carries them (qbittorrent-nox both arches, moli; digests
+  cross-checked against the GitHub release asset digests). Already
+  current: node 26.15.1, uv 0.14.0, rclone 1.76.1, aria2 1.37.0,
+  7z 26.06, cloudflared 2026.12.2, sshx 0.4.1, playwright 1.66.1,
+  podman-static 6.2.1, tor expert bundle 16.0.4, temurin 25.0.5.1.
+  Held for operator decision, not bumped: opencode 1.19.6 → 2.6.7
+  (major), camofox 1.19.0 → 1.20.0 (engine swap camoufox-js →
+  camoufox/fpgen-js; lane patches + engine download assume
+  camoufox-js, needs lane rework), android platform/build-tools
+  37 → 38 (38 build-tools still RC in the stable repository) +
+  cmdline-tools 11076708 → 17093898, hermes (unpinned, installed
+  0.23.2 vs upstream v1.1.1), tailscale 1.106.6 (1.106.7 on GitHub
+  but still 404 on pkgs.tailscale.com/stable).
+
 ## 2026-12-21
 
 - `(this commit)` — toolchain pins (weekly check): node 26.15.1,

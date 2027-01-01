@@ -42,8 +42,8 @@ moli_asset_name() {
 }
 
 # Pinned size (bytes) + SHA256 of the official $MOLI_VERSION asset.
-moli_asset_size() { echo "47095003"; }
-moli_asset_sha256() { echo "9f9327ad9214b6846e7a038a7411fbc9a3691388a8c177ae70e15677c19d556e"; }
+moli_asset_size() { echo "48458274"; }
+moli_asset_sha256() { echo "ed63ac9dcb83c8a0513fa6f3c5e0bf573eaf7e749555c8fe5dc42b9a48fa0203"; }
 
 moli_write_env_example() {
   # A fill-in TEMPLATE for the tour config, dropped by setup next to

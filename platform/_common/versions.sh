@@ -24,14 +24,14 @@ UV_VERSION="0.14.0"
 # ollama: pinned release, installed from the versioned GitHub tarball
 # (ollama/ollama) with its published sha256sum.txt — no installer
 # script, so the version on the box is the version recorded here.
-OLLAMA_VERSION="0.40.25"
+OLLAMA_VERSION="0.40.26"
 OLLAMA_RELEASE_BASE="https://github.com/ollama/ollama/releases/download"
 
 # AI coding (direct binary downloads — no curl|bash installers)
 OPENCODE_REPO="anomalyco/opencode"
 OPENCODE_VERSION="1.19.6"
 CLAUDE_RELEASE_BASE="https://downloads.claude.ai/claude-code-releases"
-CLAUDE_VERSION="2.1.353"
+CLAUDE_VERSION="2.1.358"
 
 # Download / media tools (direct binaries — no curl|bash, no installers)
 # rclone: pinned release on downloads.rclone.org (the canonical
@@ -43,7 +43,7 @@ RCLONE_DOWNLOAD_BASE="https://downloads.rclone.org"
 # The release tag is release-<qbt version>_v<libtorrent version>; the
 # release publishes no checksum asset, so tools/qbittorrent.sh
 # carries size + SHA256 pins that move with this version.
-QBT_VERSION="5.3.1_v2.1.3"
+QBT_VERSION="5.3.2_v2.1.3"
 QBT_RELEASE_BASE="https://github.com/userdocs/qbittorrent-nox-static/releases/download"
 # aria2c: github.com/aria2/aria2 releases ship SOURCE ONLY (no Linux binary);
 # abcfy2/aria2-static-build repackages those releases as static musl binaries.
@@ -55,8 +55,8 @@ ARIA2_RELEASE_BASE="https://github.com/abcfy2/aria2-static-build/releases/downlo
 # dated autobuild release (immutable) whose assets are named by the
 # exact master commit they were built from; its checksums.sha256 is
 # verified by the lane.
-FFMPEG_VERSION="N-130365-g34cdb7c1ee"
-FFMPEG_RELEASE_TAG="autobuild-2026-12-20-12-53"
+FFMPEG_VERSION="N-130976-g4bb3912254"
+FFMPEG_RELEASE_TAG="autobuild-2026-12-27-12-42"
 FFMPEG_RELEASE_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download"
 # 7z: official 7-Zip for Linux (ip7z/7zip releases — 7-zip.org links the
 # Linux tarballs there since 26.06; /a/ only hosts the older 23.01). The
@@ -93,7 +93,7 @@ SSHX_VERSION="0.4.1"
 # venv (tools/tour-venv.sh). Playwright is the tour's own runtime,
 # not any browser's.
 TOUR_PLAYWRIGHT_VERSION="1.66.1"
-MOLI_VERSION="1.1.32"
+MOLI_VERSION="1.1.37"
 MOLI_RELEASE_BASE="https://github.com/lexmount/moli/releases/download"
 # Camofox: the npm package is pinned — a bare `npm install -g` would
 # float to latest on every re-run and silently move the browser (and
